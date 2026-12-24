@@ -14,6 +14,15 @@ export function Guide({ page, base }: { page: Page; base: string }) {
           <p>{page.answer}</p>
         </details>
         <details>
+          <summary>How does SalaryTwin choose my location?</summary>
+          <p>
+            With your permission, SalaryTwin matches your device’s position to a map in your browser. It
+            does not store your coordinates or send them to a lookup service. Select “Locate me” to try
+            again, or choose a location manually. If you’re travelling or near a border, check that the
+            selected location matches where you pay tax.
+          </p>
+        </details>
+        <details>
           <summary>What happens to my salary data?</summary>
           <p>
             Your browser calculates your salary locally. It requests exchange rates without sending your

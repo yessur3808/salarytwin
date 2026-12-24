@@ -314,6 +314,82 @@ try {
     )
     assert.deepEqual(issues, [], width + 'px overflow: ' + JSON.stringify(issues))
   }
+  // Exercise browser geolocation without transmitting any real position.
+  const context = page.context()
+  const field = page.locator('.calculator .country-field').first()
+  const detected = page.getByText('Detected location', { exact: true })
+  const locate = btn('Use my location')
+  const setPosition = (latitude, longitude) =>
+    context.setGeolocation({ latitude, longitude, accuracy: 35 })
+  await context.grantPermissions(['geolocation'])
+  await setPosition(30.26, -97.74)
+  await page.goto(home)
+  await detected.waitFor()
+  assert.match(await field.innerText(), /Texas/)
+  assert.match(await page.locator('.results').innerText(), /England/)
+  assert.equal(await page.locator('.results .name').filter({ hasText: 'Texas' }).count(), 0)
+  await setPosition(55.9533, -3.1883)
+  await page.goto(home + 'uk-take-home-pay-comparison/')
+  await detected.waitFor()
+  assert.match(await field.innerText(), /Scotland/)
+  await page.goto(home + 'canada-salary-comparison-by-province/')
+  await page.getByText('Example location', { exact: true }).waitFor()
+  assert.match(await field.innerText(), /Ontario/)
+  await setPosition(40.7128, -74.006)
+  await page.goto(home + '#from=GB-ENG&gross=123456&offer=250000,US-TX&convert=USD')
+  await page.waitForLoadState('networkidle')
+  assert.match(await field.innerText(), /England/)
+  assert.equal(await converter.inputValue(), 'USD')
+  await locate.click()
+  await detected.waitFor()
+  assert.match(await field.innerText(), /New York City/)
+  assert.equal(await converter.inputValue(), 'GBP')
+  assert.equal(await grossInput.inputValue(), '123,456')
+  assert.equal(await inputFor(2).inputValue(), '250,000')
+  await setPosition(19.076, 72.8777)
+  await page.goto(home)
+  await page.locator('dialog form input').fill('25')
+  await btn('Use this rate').click()
+  assert.match(await field.innerText(), /India/)
+  assert.match(await page.locator('.big').innerText(), /48,750/)
+  await context.clearPermissions()
+  await context.grantPermissions([])
+  await page.goto(home)
+  await page.getByText('Example location', { exact: true }).waitFor()
+  await locate.click()
+  await page.getByText(/Location access is off/).waitFor()
+  assert.match(await field.innerText(), /England/)
+  await context.grantPermissions(['geolocation'])
+  await setPosition(43.65, -79.38)
+  let release
+  const pending = new Promise((resolve) => {
+    release = resolve
+  })
+  await page.route(
+    '**/regions.json',
+    async (route) => {
+      await pending
+      await route.fulfill({ path: resolve('dist/regions.json') })
+    },
+    { times: 1 },
+  )
+  const started = page.waitForRequest('**/regions.json')
+  await page.goto(home)
+  await started
+  await grossInput.fill('125000')
+  release()
+  await page.waitForLoadState('networkidle')
+  assert.match(await field.innerText(), /England/)
+  assert.equal(await grossInput.inputValue(), '125,000')
+  await locate.click()
+  await detected.waitFor()
+  assert.match(await field.innerText(), /Ontario/)
+  await page.goto(pathToFileURL(resolve(site.name + '.html')).href)
+  await detected.waitFor()
+  assert.match(await field.innerText(), /Ontario/)
+  console.log(
+    'Automatic location, permission denial, shared links, regional presets, late responses and offline matching passed.',
+  )
   assert.deepEqual(errors, [])
   console.log(
     'Standalone file renders all flags and destinations offline, with no row overflow at 8 widths.',

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, ArrowUpDown, Info, X } from 'lucide-react'
+import { ChevronDown, ArrowUpDown, LocateFixed, Info, X } from 'lucide-react'
 import { Flag, Detail, Picker, RateForm } from './components.tsx'
 import { coverage } from './regions.ts'
 import {
@@ -31,6 +31,7 @@ export function SalaryFields({
   period,
   setAnnual,
   pick,
+  location,
   number,
   focus,
 }: {
@@ -39,6 +40,7 @@ export function SalaryFields({
   period: number
   setAnnual: (annual: number) => void
   pick: () => void
+  location?: { label: string; locate: () => void }
   number?: number
   focus?: boolean
 }) {
@@ -46,7 +48,20 @@ export function SalaryFields({
   return (
     <div className="fields">
       <div>
-        <span className="label">Location</span>
+        <div className="label location-label">
+          <span aria-live="polite">{location?.label ?? 'Location'}</span>
+          {location && (
+            <button
+              className="locate"
+              aria-label="Use my location"
+              title="Use my location"
+              onClick={location.locate}
+            >
+              <LocateFixed size={15} />
+              <span>Locate me</span>
+            </button>
+          )}
+        </div>
         <button
           className="field country-field"
           aria-label={(number ? 'Salary ' + number + ' location, ' : 'Your country, ') + fullName(home)}

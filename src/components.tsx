@@ -473,6 +473,11 @@ export function MethodContent() {
     <div className="method">
       <h3>1. Estimate what you keep</h3>
       <p>
+        With your permission we use your device’s location to suggest a starting place. Your browser
+        matches coordinates locally. Check your tax residence, especially near borders or while
+        travelling.
+      </p>
+      <p>
         We use annual gross pay for a single resident employee with no children. Monthly pay is annual
         pay divided by 12. The effective tax rate includes modeled employee contributions, net of
         applicable cash benefits.

@@ -27,6 +27,13 @@ html = html
     '</body>',
     () => '<script type="module">' + script.replace(/<\/script/gi, '<\\/script') + '</script></body>',
   )
+  .replace(
+    '</body>',
+    () =>
+      '<script type="application/json" id="location-boundaries">' +
+      read(base + 'regions.json') +
+      '</script></body>',
+  )
   .replaceAll(base + 'globe.svg', uri(base + 'globe.svg', 'image/svg+xml'))
   .replace('</html>', () => '<!--\n' + license.replaceAll('--', '—') + '\n-->\n</html>')
 writeFileSync(site.name + '.html', html)

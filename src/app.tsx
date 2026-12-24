@@ -42,6 +42,7 @@ import {
 } from './finance.ts'
 import { Detail, Flag, Method, Note, Picker, RateForm, Share, World } from './components.tsx'
 import { Place, SalaryFields, Offer, Converter } from './salaries.tsx'
+import { useCurrentLocation } from './use-location.ts'
 import { useRates } from './rates.ts'
 import { money, percent, salaryText } from './format.ts'
 
@@ -179,6 +180,18 @@ export function App({ url }: { url: URL }) {
   const initialPeriod = params.get('period') === 'month' ? 12 : 1
 
   const [home, setHome] = useState(initialHome)
+  const [detectedRate, setDetectedRate] = useState<Country | null>(null)
+  const location = useCurrentLocation(
+    !url.hash,
+    page.slug ? countryCode(initialHome) : undefined,
+    (country) => {
+      if (country.model === 'manual') {
+        setDetectedRate(country)
+        return
+      }
+      changeHome(country, true)
+    },
+  )
   const [selected, setSelected] = useState(initialDestinations)
   const [annual, setAnnual] = useState(initialGross)
   const [period, setPeriod] = useState(initialPeriod)
@@ -266,7 +279,8 @@ export function App({ url }: { url: URL }) {
       </button>
     )
   }
-  function changeHome(c: Country) {
+  function changeHome(c: Country, detected = false) {
+    if (!detected) location.reset()
     if (c.id !== home.id) setSelected(selected.map((dest) => (dest.id === c.id ? home : dest)))
     if (c.currency === conversion) setTarget(home.currency)
     setHome(c)
@@ -416,7 +430,15 @@ export function App({ url }: { url: URL }) {
                 ))}
               </div>
             </div>
-            <SalaryFields {...{ home, annual, period, setAnnual }} pick={() => setPanel('home')} />
+            <SalaryFields
+              {...{ home, annual, period, setAnnual, location }}
+              pick={() => setPanel('home')}
+            />
+            {location.message && (
+              <p role="status" className="location-note">
+                {location.message}
+              </p>
+            )}
           </div>
           <div className="summary">
             <div>
@@ -616,6 +638,19 @@ export function App({ url }: { url: URL }) {
         </section>
         {!offline && <Guide page={page} base={base} />}
       </main>
+      {detectedRate && (
+        <RateForm
+          country={detectedRate}
+          close={() => {
+            setDetectedRate(null)
+            location.reset()
+          }}
+          choose={(c) => {
+            changeHome(c, true)
+            setDetectedRate(null)
+          }}
+        />
+      )}
       {(panel === 'home' || panel === 'add') && (
         <Picker
           {...{ home, selected, choose, close }}

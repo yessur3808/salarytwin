@@ -8,6 +8,14 @@ The appearance controls use the device theme by default. Select Light or Dark to
 
 For a standalone calculator, run the build and open `SalaryTwin.html`. It includes the tax tables, exchange-rate snapshot, flags, font and map. It can run without a connection. Open a result to see both currencies, the deductions and a remove button.
 
+## Starting location
+
+On a fresh visit, SalaryTwin asks the browser for a single position. If you grant access, it matches the position to a country, state, province, territory, UK nation or supported US city. **Locate me** retries the lookup. You can choose a location manually at any time. Check the result against your tax residence, especially when travelling or near a border.
+
+A shared link opens with its saved locations and skips automatic detection. Country-specific calculators automatically select only locations within that country. Manual-rate countries still need your effective rate. If the browser declines access or the match is uncertain, the calculator keeps the example. Interacting with the calculator cancels a pending match.
+
+The app processes coordinates on the device and does not save or transmit them. The hosted site downloads the same public boundary file for all visitors who grant access. The standalone build includes that file. A shared comparison includes the selected place, never the coordinates.
+
 ## Compare salaries and convert currency
 
 Select **Add salary** to compare up to five salaries including your current one. Each additional salary starts in your current location. You can change it independently, including to another state or city. The calculator applies each location’s deductions and shows the take-home difference in your current currency. **Yearly** and **Monthly** apply to all salaries. **Make current** swaps that salary with the first one and recalculates the destination table.
@@ -72,3 +80,9 @@ GitHub Actions runs a weekly refresh on Tuesdays at 05:17 UTC. You can also sele
 - Review federal, city, Canadian, UK, Hong Kong, Singapore and UAE rules against official sources each tax year and when legislation changes. Update formulas in `src/finance.ts` and `src/regions.ts`, the dates in `src/data/rules.json`, sources, page descriptions and test cases together. Regenerate state data when the US year changes. Review regional reference assumptions against each new OECD edition. Downloaded offline copies require a new build to receive tax updates.
 
 Run `node scripts/assets.mjs` to regenerate local flag files from country-flag-icons and a dotted land map from Natural Earth through world-atlas. Inter is bundled via Fontsource. Third-party software licenses are included in the standalone build.
+
+## Location data
+
+The simplified boundaries come from [Natural Earth map units](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-details/), [Natural Earth states and provinces](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/) and the [US Census Bureau’s 2024 cartographic boundaries](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html) for states and places. These boundaries are approximate. The lookup rejects very coarse positions, conflicting regions and unsupported areas.
+
+To rebuild `public/regions.json`, use Python 3.12 with `pyshp==3.2.0` and `shapely==2.2.0`, then run `python scripts/boundaries.py /tmp/salarytwin-boundaries`. The directory caches source files. Run `npm test` after rebuilding to check coverage and sample positions.
