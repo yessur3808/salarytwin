@@ -40,7 +40,7 @@ export function SalaryFields({
   period: number
   setAnnual: (annual: number) => void
   pick: () => void
-  location?: { label: string; locate: () => void }
+  location?: { label: string; busy: boolean; locate: () => void }
   number?: number
   focus?: boolean
 }) {
@@ -58,7 +58,7 @@ export function SalaryFields({
               onClick={location.locate}
             >
               <LocateFixed size={15} />
-              <span>Locate me</span>
+              <span>{location.busy ? 'Locating…' : 'Locate me'}</span>
             </button>
           )}
         </div>

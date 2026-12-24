@@ -11,6 +11,7 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({
     colorScheme: 'light',
+    timezoneId: 'UTC',
     viewport: { width: 1200, height: 630 },
     javaScriptEnabled: true,
   })

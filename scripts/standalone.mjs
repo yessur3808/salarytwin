@@ -19,6 +19,9 @@ const license = [
   'country-flag-icons',
 ]
   .map((pkg) => pkg + '\n' + readFileSync('node_modules/' + pkg + '/LICENSE', 'utf8'))
+  .concat(
+    'Hong Kong district boundary data (simplified) © Government of the Hong Kong SAR, Home Affairs Department. Source: DATA.GOV.HK https://data.gov.hk/en-data/dataset/hk-had-json1-hong-kong-administrative-boundaries',
+  )
   .join('\n\n')
 html = html
   .replace(/<script[^>]+src="[^"]+"><\/script>/, '')

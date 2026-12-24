@@ -11,7 +11,7 @@ const browser = await chromium.launch({
     (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined),
 })
 try {
-  const page = await browser.newPage()
+  const page = await browser.newPage({ timezoneId: 'UTC' })
   page.setDefaultTimeout(4000)
   const errors = []
   const base = new URL(site.url).pathname
@@ -20,12 +20,13 @@ try {
     if (msg.type() === 'error' && msg.text().includes('React')) errors.push(msg.text())
   })
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.route('https://app.test/**', (r) => {
+  const serve = (r) => {
     const url = new URL(r.request().url())
     if (!url.pathname.startsWith(base)) throw new Error('Outside Pages base ' + url.href)
     const path = url.pathname.slice(base.length) + (url.pathname.endsWith('/') ? 'index.html' : '')
     return r.fulfill({ path: resolve('dist', path) })
-  })
+  }
+  await page.route('https://app.test/**', serve)
   await page.route('https://api.frankfurter.dev/**', (r) => r.abort())
   const btn = (name) => page.getByRole('button', { name })
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -322,6 +323,52 @@ try {
   const setPosition = (latitude, longitude) =>
     context.setGeolocation({ latitude, longitude, accuracy: 35 })
   await context.grantPermissions(['geolocation'])
+  // City coastlines, withheld permission and coarse fixes previously fell back to England.
+  await setPosition(22.2819, 114.1589)
+  await page.goto(home)
+  await detected.waitFor()
+  assert.match(await field.innerText(), /Hong Kong/)
+  assert.match(await page.locator('.calculator .pay').innerText(), /HKD/)
+  await setPosition(22.308, 113.9185)
+  await locate.click()
+  await detected.waitFor()
+  assert.match(await field.innerText(), /Hong Kong/)
+
+  const hkPage = await browser.newPage({
+    timezoneId: 'Asia/Hong_Kong',
+    permissions: [],
+    viewport: { width: 375, height: 830 },
+  })
+  hkPage.setDefaultTimeout(5000)
+  hkPage.on('pageerror', (e) => errors.push(e.message))
+  await hkPage.route('https://app.test/**', serve)
+  await hkPage.route('https://api.frankfurter.dev/**', (r) => r.abort())
+  const hkField = hkPage.locator('.calculator .country-field').first()
+  const checkHint = async () => {
+    await hkPage.getByText('From time zone', { exact: true }).waitFor()
+    await hkPage.getByText('Locate me', { exact: true }).waitFor()
+    assert.match(await hkField.innerText(), /Hong Kong/)
+    assert.match(await hkPage.locator('.calculator .pay').innerText(), /HKD/)
+  }
+  await hkPage.goto(home)
+  await checkHint()
+  await hkPage.context().grantPermissions(['geolocation'])
+  await hkPage.context().setGeolocation({ latitude: 22.3193, longitude: 114.1694, accuracy: 40000 })
+  await hkPage.reload()
+  await checkHint()
+  await hkPage.context().setGeolocation({ latitude: 30.26, longitude: -97.74, accuracy: 30 })
+  await hkPage.reload()
+  await hkPage.getByText('Detected location', { exact: true }).waitFor()
+  assert.match(await hkField.innerText(), /Texas/)
+  await hkPage.getByRole('button', { name: 'Use Hong Kong', exact: true }).click()
+  assert.match(await hkField.innerText(), /Hong Kong/)
+  assert.equal(await hkPage.getByRole('button', { name: 'Use Hong Kong', exact: true }).count(), 0)
+  await hkPage.goto('about:blank')
+  await hkPage.goto(home + '#from=GB-SCT&gross=75000')
+  await hkPage.waitForLoadState('networkidle')
+  assert.match(await hkField.innerText(), /Scotland/)
+  await hkPage.close()
+  console.log('Hong Kong waterfront, time-zone fallback and location priority passed.')
   await setPosition(30.26, -97.74)
   await page.goto(home)
   await detected.waitFor()
@@ -366,14 +413,14 @@ try {
     release = resolve
   })
   await page.route(
-    '**/regions.json',
+    '**/regions.json*',
     async (route) => {
       await pending
       await route.fulfill({ path: resolve('dist/regions.json') })
     },
     { times: 1 },
   )
-  const started = page.waitForRequest('**/regions.json')
+  const started = page.waitForRequest('**/regions.json*')
   await page.goto(home)
   await started
   await grossInput.fill('125000')

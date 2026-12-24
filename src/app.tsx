@@ -281,7 +281,8 @@ export function App({ url }: { url: URL }) {
   }
   function changeHome(c: Country, detected = false) {
     if (!detected) location.reset()
-    if (c.id !== home.id) setSelected(selected.map((dest) => (dest.id === c.id ? home : dest)))
+    // Both the time-zone suggestion and a later position start from the page preset.
+    setSelected(selected.map((dest) => (dest.id === c.id ? home : dest)))
     if (c.currency === conversion) setTarget(home.currency)
     setHome(c)
   }
@@ -434,6 +435,14 @@ export function App({ url }: { url: URL }) {
               {...{ home, annual, period, setAnnual, location }}
               pick={() => setPanel('home')}
             />
+            {location.alternative && (
+              <p className="location-note">
+                Your time zone suggests {location.alternative.name}.{' '}
+                <button type="button" onClick={() => changeHome(location.alternative!)}>
+                  Use {location.alternative.name}
+                </button>
+              </p>
+            )}
             {location.message && (
               <p role="status" className="location-note">
                 {location.message}

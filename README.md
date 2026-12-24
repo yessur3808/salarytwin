@@ -12,7 +12,7 @@ For a standalone calculator, run the build and open `SalaryTwin.html`. It includ
 
 On a fresh visit, SalaryTwin asks the browser for a single position. If you grant access, it matches the position to a country, state, province, territory, UK nation or supported US city. **Locate me** retries the lookup. You can choose a location manually at any time. Check the result against your tax residence, especially when travelling or near a border.
 
-A shared link opens with its saved locations and skips automatic detection. Country-specific calculators automatically select only locations within that country. Manual-rate countries still need your effective rate. If the browser declines access or the match is uncertain, the calculator keeps the example. Interacting with the calculator cancels a pending match.
+A shared link opens with its saved locations and skips automatic detection. Country-specific calculators automatically select only locations within that country. Manual-rate countries still need your effective rate. The international calculator can suggest a country from the device’s named time zone when that country uses one automatic model. It labels the suggestion **From time zone**. A successful position match takes priority. If these disagree, you can switch to the time-zone suggestion. When neither is available, the page keeps a labelled example. Editing the calculator cancels a pending match.
 
 The app processes coordinates on the device and does not save or transmit them. The hosted site downloads the same public boundary file for all visitors who grant access. The standalone build includes that file. A shared comparison includes the selected place, never the coordinates.
 
@@ -84,5 +84,7 @@ Run `node scripts/assets.mjs` to regenerate local flag files from country-flag-i
 ## Location data
 
 The simplified boundaries come from [Natural Earth map units](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-details/), [Natural Earth states and provinces](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/) and the [US Census Bureau’s 2024 cartographic boundaries](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html) for states and places. These boundaries are approximate. The lookup rejects very coarse positions, conflicting regions and unsupported areas.
+
+Hong Kong uses a simplified union of all 18 [district boundaries from DATA.GOV.HK](https://data.gov.hk/en-data/dataset/hk-had-json1-hong-kong-administrative-boundaries), © Government of the Hong Kong SAR, Home Affairs Department. This covers harbour waters, islands and reclaimed land. The named zones in `src/data/time-zones.json` come from the public-domain IANA time zone database, filtered to countries with one automatic model.
 
 To rebuild `public/regions.json`, use Python 3.12 with `pyshp==3.2.0` and `shapely==2.2.0`, then run `python scripts/boundaries.py /tmp/salarytwin-boundaries`. The directory caches source files. Run `npm test` after rebuilding to check coverage and sample positions.

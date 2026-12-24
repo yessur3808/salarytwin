@@ -1,5 +1,16 @@
 import { byId, manualCountries, type Country } from './finance.ts'
 
+import zones from './data/time-zones.json' with { type: 'json' }
+
+// Use named IANA zones only for countries with one automatic model. A UTC
+// offset or language cannot distinguish Hong Kong from nearby jurisdictions.
+export function timeZoneSuggestion(zone: string) {
+  if (!Object.hasOwn(zones, zone)) return
+  const id = zones[zone as keyof typeof zones]
+  const country = byId.get(id)
+  return country?.id === id ? country : undefined
+}
+
 // Every ring starts at (0, 0). Points are alternating longitude and latitude
 // deltas in ten-thousandths of a degree, produced by scripts/boundaries.py.
 export type Boundaries = Record<string, number[][][]>

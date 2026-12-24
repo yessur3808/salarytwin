@@ -473,8 +473,8 @@ export function MethodContent() {
     <div className="method">
       <h3>1. Estimate what you keep</h3>
       <p>
-        With your permission we use your device’s location to suggest a starting place. Your browser
-        matches coordinates locally. Check your tax residence, especially near borders or while
+        We can suggest a starting place from your device’s time zone. With your permission, your browser
+        also matches your coordinates locally. Check your tax residence, especially near borders or while
         travelling.
       </p>
       <p>
@@ -558,7 +558,11 @@ export function MethodContent() {
           <Source href="https://www.mpfa.org.hk/en/mpf-system/mandatory-contributions/employees">
             MPF contributions
           </Source>{' '}
-          for 2026/27.
+          for 2026/27. The location lookup uses simplified{' '}
+          <Source href="https://data.gov.hk/en-data/dataset/hk-had-json1-hong-kong-administrative-boundaries">
+            district boundaries
+          </Source>{' '}
+          from DATA.GOV.HK, © Government of the Hong Kong SAR, Home Affairs Department.
         </li>
         <li>
           <Source href={sources.ARE!}>United Arab Emirates</Source> assumes a non-GCC expatriate with no

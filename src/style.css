@@ -1318,6 +1318,11 @@ a.brand {
 .locate:hover {
   text-decoration: underline;
 }
+.location-note button {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .location-note {
   margin-top: 12px;
   color: var(--muted);

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { locations, manualCountries } from '../src/finance.ts'
-import { matchLocation, type Boundaries } from '../src/location.ts'
+import { matchLocation, timeZoneSuggestion, type Boundaries } from '../src/location.ts'
 
 const map: Boundaries = JSON.parse(
   readFileSync(new URL('../public/regions.json', import.meta.url), 'utf8'),
@@ -81,4 +81,38 @@ test('Ambiguous, missing and invalid positions do not invent a home region', () 
     ),
     undefined,
   )
+})
+
+test('Hong Kong covers waterfronts, islands and reclaimed land but stops at the border', () => {
+  for (const [lat, lon] of [
+    [22.2819, 114.1589], // Central
+    [22.2868, 114.15], // Sheung Wan
+    [22.291, 114.2], // North Point
+    [22.29, 114.17], // Victoria Harbour
+    [22.308, 113.9185], // airport
+    [22.307, 114.26], // Tseung Kwan O
+    [22.3, 114.015], // Discovery Bay
+    [22.21, 114.029], // Cheung Chau
+  ]) {
+    assert.equal(match(lat, lon, 500)?.id, 'HK')
+  }
+  assert.equal(match(22.5431, 114.0579)?.id, 'CN')
+  assert.notEqual(match(22.1987, 113.5439)?.id, 'HK')
+  assert.equal(match(22.3193, 114.1694, 40000), undefined)
+})
+
+test('Only named zones with an unambiguous calculator suggest a starting location', () => {
+  assert.equal(timeZoneSuggestion('Asia/Hong_Kong')?.currency, 'HKD')
+  assert.equal(timeZoneSuggestion('Hongkong')?.id, 'HK')
+  assert.equal(timeZoneSuggestion('Asia/Singapore')?.id, 'SG')
+  for (const zone of [
+    'Asia/Shanghai',
+    'Etc/GMT-8',
+    'UTC',
+    'America/New_York',
+    'Europe/London',
+    'America/Toronto',
+    'unknown',
+  ])
+    assert.equal(timeZoneSuggestion(zone), undefined)
 })

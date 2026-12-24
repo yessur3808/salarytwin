@@ -9,7 +9,8 @@ from pathlib import Path
 from urllib.request import urlretrieve
 
 import shapefile
-from shapely.geometry import shape
+from shapely.geometry import Polygon, shape
+from shapely.ops import unary_union
 
 cache = Path(sys.argv[1])
 cache.mkdir(parents=True, exist_ok=True)
@@ -79,16 +80,35 @@ name = "10m_admin_0_map_units"
 with layer(name, earth + name + ".zip") as reader:
     for record in reader.iterRecords():
         code = record.ISO_A2_EH
-        if not Path(f"src/assets/flags/{code}.svg").exists() or code in ("US", "CA"):
+        if not Path(f"src/assets/flags/{code}.svg").exists() or code in (
+            "US",
+            "CA",
+            "HK",
+        ):
             continue
         if code == "GB":
             code += "-" + record.GU_A3
         tolerance = 0.0001 if code in {"VA", "IT", "MC", "SM"} else 0.012
-        if code.startswith("GB-") or code in {"HK", "SG", "BE", "LU", "NL"}:
+        if code.startswith("GB-") or code in {"SG", "BE", "LU", "NL"}:
             tolerance = 0.004
         if code == "DK":
             tolerance = 0.006
         add(code, reader.shape(record.oid), tolerance)
+
+# Natural Earth omits parts of Hong Kong's waterfront and reclaimed land.
+# Merge the 18 Home Affairs Department districts, including harbour waters.
+districts = cache / "hk.json"
+if not districts.exists():
+    urlretrieve(
+        "https://www.had.gov.hk/psi/hong-kong-administrative-boundaries/hksar_18_district_boundary.json",
+        districts,
+    )
+features = json.loads(districts.read_text())["features"]
+assert len(features) == 18
+hk = unary_union([shape(f["geometry"]) for f in features])
+# Discard tiny seams between adjoining districts.
+add("HK", Polygon(hk.exterior), 0.00005)
+assert len(boundaries["HK"]) == 1
 
 Path("public/regions.json").write_text(
     json.dumps(boundaries, separators=(",", ":")) + "\n"
