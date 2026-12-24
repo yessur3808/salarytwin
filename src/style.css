@@ -354,6 +354,17 @@ small,
   font-size: 12px;
   margin-top: 5px;
 }
+.us-deductions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.tax-note {
+  margin-bottom: 12px;
+}
 .toolbar {
   margin: 36px 0 16px;
 }
@@ -473,6 +484,7 @@ small,
   display: none;
 }
 footer,
+.tax-note,
 .warning,
 .empty {
   font-size: 13px;

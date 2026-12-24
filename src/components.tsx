@@ -602,6 +602,7 @@ export function Detail({
   const local = (v: number) => money(dest, v / period)
   const diff = converted - gross
   const parts = regionalTaxes(dest, required)
+  const jurisdiction = dest.id === 'US-DC' ? 'DC' : 'State'
   const city = dest.model === 'USA' ? cities[dest.id.slice(3)] : undefined
   return (
     <Modal
@@ -654,7 +655,7 @@ export function Detail({
             </div>
             <div>
               <dt>
-                {dest.model === 'USA' ? 'State or DC income tax' : 'Provincial or territorial tax'}
+                {dest.model === 'USA' ? jurisdiction + ' income tax' : 'Provincial or territorial tax'}
               </dt>
               <dd>{local(parts.regional)}</dd>
             </div>
@@ -671,7 +672,9 @@ export function Detail({
               </div>
             )}
             <div>
-              <dt>{dest.model === 'USA' ? 'State payroll deductions' : 'Payroll deductions'}</dt>
+              <dt>
+                {dest.model === 'USA' ? jurisdiction + ' payroll deductions' : 'Payroll deductions'}
+              </dt>
               <dd>{local(parts.payroll)}</dd>
             </div>
           </>
@@ -712,7 +715,7 @@ export function Detail({
         )}
       </p>
       {dest.model === 'USA' && !city && (
-        <p>Statewide estimate. Local income taxes and refundable credits are excluded.</p>
+        <p>Excludes additional city and county taxes and refundable credits.</p>
       )}
       {dest.model !== 'manual' && regions[countryCode(dest)] && (
         <button className="primary wide" onClick={edit}>

@@ -79,6 +79,23 @@ try {
   await page.emulateMedia({ colorScheme: 'light' })
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 830 })
+    await page.goto(home + 'us-salary-comparison-by-state/#from=US-CA&gross=100000&to=US-TX,US-DC')
+    const taxes = page.locator('.summary .us-deductions span')
+    assert.deepEqual(await taxes.allInnerTexts(), ['Federal $13,170', 'State $4,911', 'Payroll $8,950'])
+    assert.match(await page.locator('.summary .big').innerText(), /72,969/)
+    assert.match(await page.locator('.tax-note').innerText(), /federal and state income taxes/)
+    await btn('Texas').click()
+    const dialog = page.locator('dialog')
+    assert.match(await dialog.innerText(), /91,171/)
+    assert.match(await dialog.innerText(), /Federal income tax\s+\$11,228/)
+    assert.match(await dialog.innerText(), /State income tax\s+\$0/)
+    await btn('Close').click()
+    await page.locator('.result').last().click()
+    assert.match(await dialog.innerText(), /DC income tax/)
+    await btn('Close').click()
+    await btn('Monthly').click()
+    assert.deepEqual(await taxes.allInnerTexts(), ['Federal $1,098', 'State $409', 'Payroll $746'])
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await page.goto(home)
     await page.locator('.result').first().waitFor()
     const gross = page.getByLabel('Gross salary', { exact: true })
@@ -123,7 +140,7 @@ try {
       values.toSorted((a, b) => a - b),
     )
     await btn('Texas').click()
-    assert.match(await page.locator('dialog').innerText(), /State or DC income tax/)
+    assert.match(await page.locator('dialog').innerText(), /State income tax/)
     await btn('Change state').click()
     assert.equal(await page.locator('dialog .choice').count(), 55)
     await btn('New York NY').click()
@@ -218,6 +235,11 @@ try {
     await inputFor(2).fill('100000')
     const expected = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(79180 / fx)
     assert.ok((await offers.first().innerText()).includes('£' + expected))
+    assert.deepEqual(await offers.first().locator('.us-deductions span').allInnerTexts(), [
+      'Federal $13,170',
+      'State $0',
+      'Payroll $7,650',
+    ])
     await btn('Salary 2 tax breakdown').click()
     assert.match(await page.locator('dialog').innerText(), /79,180/)
     await btn('Close').click()

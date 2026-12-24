@@ -41,7 +41,7 @@ import {
   type Result,
 } from './finance.ts'
 import { Detail, Flag, Method, Note, Picker, RateForm, Share, World } from './components.tsx'
-import { Place, SalaryFields, Offer, Converter } from './salaries.tsx'
+import { Place, SalaryFields, Offer, Converter, USDeductions } from './salaries.tsx'
 import { useCurrentLocation } from './use-location.ts'
 import { useRates } from './rates.ts'
 import { money, percent, salaryText } from './format.ts'
@@ -50,6 +50,7 @@ type Order = 'country' | 'gross' | 'tax' | 'difference'
 type Panel = 'home' | 'add' | 'breakdown' | 'help' | 'share' | Result | null
 
 const themes = { system: Monitor, light: Sun, dark: Moon }
+const usTaxNote = 'US estimates include federal and state income taxes plus employee payroll deductions.'
 type Theme = keyof typeof themes
 function ThemePicker() {
   const [theme, setTheme] = useState<Theme>('system')
@@ -365,6 +366,7 @@ export function App({ url }: { url: URL }) {
     'Single, no children. Excludes cost of living. Tax basis: ' +
       places.map((c) => fullName(c) + ' (' + taxYear(c) + ')').join(', '),
     ...custom.map((c) => fullName(c) + ' uses a custom ' + c.customRate + '% effective tax rate.'),
+    places.some((c) => c.model === 'USA') && usTaxNote,
     dates && 'Exchange rates ' + dates,
     (projected || comparisons.some((o) => o.projected) || rows.some((r) => r.projected)) &&
       'Includes projections outside the OECD salary range.',
@@ -477,10 +479,13 @@ export function App({ url }: { url: URL }) {
                 )}
               </div>
               <div className="basis">
+                <USDeductions row={current} period={period} />
                 {home.model !== 'manual' && 'Tax year '}
                 {taxYear(home)}
                 {home.model === 'USA' &&
-                  (home.id.split('-').length === 3 ? ' · Includes city tax' : ' · Excludes local tax')}
+                  (home.id.split('-').length === 3
+                    ? ' · Includes city tax'
+                    : ' · Excludes city and county taxes')}
               </div>
             </div>
           </div>
@@ -562,6 +567,9 @@ export function App({ url }: { url: URL }) {
               </button>
             </div>
           </div>
+          {valid && rows.some(({ dest }) => dest.model === 'USA') && (
+            <p className="tax-note">{usTaxNote} Select a location for the breakdown.</p>
+          )}
           <div className="card results">
             {valid && rows.length ? (
               <>

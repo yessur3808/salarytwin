@@ -120,6 +120,21 @@ test('US single filer with a standard deduction, employee payroll taxes and stat
   assert.ok(grossFor(dc, target) < 224000)
   near(net(dc, grossFor(dc, target)), target)
 })
+test('All 50 states and DC deduct federal, state and payroll amounts once in either direction', () => {
+  const noWageTax = new Set(['AK', 'FL', 'NH', 'NV', 'SD', 'TN', 'TX', 'WA', 'WY'])
+  for (const code of Object.keys(regions.US)) {
+    const country = byId.get('US-' + code)!
+    const { regional, payroll } = usTaxes(code, 100000)
+    assert.equal(regional === 0, noWageTax.has(code), code)
+    const take = 100000 - 13170 - 7650 - regional - payroll
+    near(net(country, 100000), take)
+    near(evaluateSalary(country, 100000, { country, annual: 100000 }, fallback).take, take)
+    near(grossFor(country, take), 100000)
+  }
+  const match = compare(byId.get('US-CA')!, 100000, byId.get('US-TX')!, fallback)
+  near(match.take, 72969.14)
+  near(match.required, 91171.48543)
+})
 test('Scottish starter rate, Canadian payroll caps and province differences', () => {
   near(net(byId.get('GB-SCT')!, 14000), 14000 - 1430 * 0.27)
   assert.ok(net(byId.get('GB-SCT')!, 65000) < net(byId.get('GB-ENG')!, 65000))

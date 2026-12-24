@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, ArrowUpDown, LocateFixed, Info, X } from 'lucide-react'
 import { Flag, Detail, Picker, RateForm } from './components.tsx'
-import { coverage } from './regions.ts'
+import { cities, coverage, usTaxes } from './regions.ts'
 import {
   fullName,
   taxYear,
@@ -21,6 +21,24 @@ export function Place({ country }: { country: Country }) {
     <span className="place">
       {reference ? country.name : (country.region ?? country.name)}
       {country.region && <small>{reference ?? country.name}</small>}
+    </span>
+  )
+}
+
+export function USDeductions({ row, period }: { row: Result; period: number }) {
+  const { dest, required } = row
+  if (dest.model !== 'USA' || !required) return null
+  const code = dest.id.slice(3)
+  const parts = usTaxes(code, required)
+  const amount = (annual: number) => money(dest, annual / period)
+  return (
+    <span className="us-deductions">
+      <span>Federal {amount(parts.income)}</span>
+      <span>
+        {code === 'DC' ? 'DC' : 'State'} {amount(parts.regional)}
+      </span>
+      {cities[code] && <span>City {amount(parts.city)}</span>}
+      <span>Payroll {amount(parts.fica + parts.payroll)}</span>
     </span>
   )
 }
@@ -201,12 +219,13 @@ export function Offer({
               </div>
             )}
             <span className="basis">
+              <USDeductions row={row} period={period} />
               {currencyChanged && (
                 <>
                   {money(country, row.take / period)} {country.currency} net ·{' '}
                 </>
               )}
-              {percent(row.rate)} tax · {taxYear(country)}
+              {percent(row.rate)} deducted · {taxYear(country)}
             </span>
           </>
         ) : (
