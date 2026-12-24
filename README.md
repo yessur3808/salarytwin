@@ -22,7 +22,9 @@ The international calculator starts the Hong Kong example in monthly pay. Other 
 
 Select **Add salary** to compare up to five salaries including your current one. Each additional salary starts in your current location. You can change it independently, including to another state or city. The calculator applies each location’s deductions and shows the take-home difference in your current currency. **Yearly** and **Monthly** apply to all salaries. **Make current** swaps that salary with the first one and recalculates the destination table.
 
-**Convert currency** shows current gross and take-home pay at the selected reference rate. The destination table answers a separate question about what you would need to earn after local taxes. Shared links include all entered salaries, locations and their tax settings, the selected currency and the pay period. Rates can change between visits.
+**Both currencies** is the default for equivalent salaries. Each result shows the gross pay needed in the destination currency and its approximate value in your starting currency. When both currencies match, the amount appears once. Use the currency menu to show only local amounts or only your starting currency. Sorting by gross pay always compares amounts in your starting currency.
+
+**Convert currency** shows current gross and take-home pay at the selected reference rate. Shared links include all entered salaries, locations and their tax settings, the currency display and the pay period. Rates can change between visits.
 
 ## Tax settings
 

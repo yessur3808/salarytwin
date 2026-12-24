@@ -209,6 +209,11 @@ export function Offer({
           setAnnual={(annual) => update({ ...salary, annual })}
           pick={() => setPanel('pick')}
         />
+        {valid && currencyChanged && (
+          <div className="home-equivalent">
+            ≈ {money(home, row.converted / period)} {home.currency} gross / {period === 12 ? 'mo' : 'yr'}
+          </div>
+        )}
       </div>
       <div className="offer-result" aria-live="polite">
         {valid ? (

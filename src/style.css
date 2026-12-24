@@ -461,6 +461,19 @@ small,
   font-weight: 640;
   min-width: 0;
 }
+.home-equivalent {
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 480;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.offer .home-equivalent {
+  margin-top: 7px;
+}
 .tax {
   color: var(--muted);
 }

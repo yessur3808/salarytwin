@@ -98,15 +98,18 @@ function ThemePicker() {
   )
 }
 
+type CurrencyDisplay = 'both' | 'local' | 'home'
+
 function DisplayCurrency({
   home,
-  local,
-  setLocal,
+  display,
+  setDisplay,
 }: {
   home: Country
-  local: boolean
-  setLocal: (v: boolean) => void
+  display: CurrencyDisplay
+  setDisplay: (v: CurrencyDisplay) => void
 }) {
+  const labels = { both: 'Both currencies', local: 'Local currency', home: 'All in ' + home.currency }
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -130,21 +133,22 @@ function DisplayCurrency({
     >
       <button className="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Globe2 />
-        {local ? 'Local currency' : home.currency}
+        {labels[display]}
         <ChevronDown />
       </button>
       {open && (
         <div className="menu">
-          {[true, false].map((v) => (
+          {(['both', 'local', 'home'] as const).map((v) => (
             <button
-              key={String(v)}
+              key={v}
+              aria-pressed={display === v}
               onClick={() => {
-                setLocal(v)
+                setDisplay(v)
                 setOpen(false)
               }}
             >
-              {v ? 'Local currency' : 'All in ' + home.currency}
-              {local === v && <Check size={16} />}
+              {labels[v]}
+              {display === v && <Check size={16} />}
             </button>
           ))}
         </div>
@@ -218,7 +222,10 @@ export function App({ url }: { url: URL }) {
     currencyCodes.find((code) => code === params.get('convert') && code !== home.currency),
   )
   const defaultCurrency = home.currency === 'USD' ? 'EUR' : 'USD'
-  const [local, setLocal] = useState(params.get('display') !== 'home')
+  const [display, setDisplay] = useState<CurrencyDisplay>(() => {
+    const mode = params.get('display')
+    return mode === 'home' || mode === 'local' ? mode : 'both'
+  })
   const [edit, setEdit] = useState<Country | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
   const [sorting, setSorting] = useState(false)
@@ -274,7 +281,7 @@ export function App({ url }: { url: URL }) {
     gross: String(annual),
     period: unit,
     to: selected.map(encodeCountry).join(','),
-    display: local ? 'local' : 'home',
+    display,
   })
   for (const offer of offers) shared.append('offer', offer.annual + ',' + encodeCountry(offer.country))
   if (conversion) shared.set('convert', conversion)
@@ -389,7 +396,10 @@ export function App({ url }: { url: URL }) {
         money(r.dest, r.required / period) +
         ' ' +
         r.dest.currency +
-        (r.projected ? '*' : ''),
+        (r.projected ? '*' : '') +
+        (r.dest.currency !== home.currency
+          ? ' (≈ ' + money(home, r.converted / period) + ' ' + home.currency + ')'
+          : ''),
     ),
     assumptions +
       (hasUS
@@ -628,7 +638,9 @@ export function App({ url }: { url: URL }) {
               )}
             </h2>
             <div className="actions">
-              <DisplayCurrency {...{ home, local, setLocal }} />
+              {rows.some(({ dest }) => dest.currency !== home.currency) && (
+                <DisplayCurrency {...{ home, display, setDisplay }} />
+              )}
               <button className="primary" onClick={add}>
                 <Plus />
                 Add location
@@ -650,9 +662,10 @@ export function App({ url }: { url: URL }) {
                   <div />
                 </div>
                 {rows.map((row) => {
-                  const { dest, required, rate, difference, fx } = row
-                  const shown = local ? dest : home,
-                    divisor = period * (local ? 1 : fx)
+                  const { dest, required, converted, rate, difference } = row
+                  const shown = display === 'home' ? home : dest
+                  const gross = display === 'home' ? converted : required
+                  const term = period === 12 ? 'mo' : 'yr'
                   return (
                     <button key={dest.id} className="row result" onClick={() => setPanel(row)}>
                       <span className="name">
@@ -661,12 +674,17 @@ export function App({ url }: { url: URL }) {
                       </span>
                       <span className="required">
                         <strong>
-                          {money(shown, required / divisor)}
+                          {money(shown, gross / period)}
                           {row.projected ? '*' : ''}
                         </strong>
                         <small>
-                          {shown.currency} / {period === 12 ? 'mo' : 'yr'}
+                          {shown.currency} / {term}
                         </small>
+                        {display === 'both' && dest.currency !== home.currency && (
+                          <span className="home-equivalent">
+                            ≈ {money(home, converted / period)} {home.currency} / {term}
+                          </span>
+                        )}
                       </span>
                       <span className="tax">
                         <span className="mobile-label">Deducted </span>

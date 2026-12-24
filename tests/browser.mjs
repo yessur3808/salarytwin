@@ -80,6 +80,8 @@ try {
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 830 })
     await page.goto(home + 'us-salary-comparison-by-state/#from=US-CA&gross=100000&to=US-TX,US-DC')
+    assert.equal(await page.locator('.result .home-equivalent').count(), 0)
+    assert.equal(await page.locator('.currency').count(), 0)
     const taxes = page.locator('.summary .us-deductions span')
     assert.deepEqual(await taxes.allInnerTexts(), ['Federal $13,170', 'State $4,911', 'Payroll $8,950'])
     assert.match(await page.locator('.summary .big').innerText(), /72,969/)
@@ -165,6 +167,9 @@ try {
     assert.match(await page.locator('dialog').innerText(), /JPY/)
     await btn('Remove from comparison').click()
     assert.equal(await page.locator('.result').count(), 7)
+    await btn('Both currencies').click()
+    await btn('Local currency').click()
+    assert.equal(await page.locator('.result .home-equivalent').count(), 0)
     await btn('Local currency').click()
     await btn('All in USD').click()
     assert.ok((await page.locator('.required small').allInnerTexts()).every((t) => t === 'USD / yr'))
@@ -201,6 +206,8 @@ try {
     const link = await page.getByLabel('Comparison link').inputValue()
     await page.goto('about:blank')
     await page.goto(link)
+    assert.equal(await page.locator('.currency > button').innerText(), 'All in USD')
+    assert.equal(await page.locator('.result .home-equivalent').count(), 0)
     assert.equal(await gross.inputValue(), '72,000')
     assert.match(await page.locator('.country-field').innerText(), /California/)
     const list = await page.locator('.results').innerText()
@@ -234,7 +241,8 @@ try {
     )
     console.log('Interaction checks passed at ' + width + ' px')
   }
-  const { fallback, byId, exchange } = await import('../src/finance.ts')
+  const { fallback, byId, exchange, compare } = await import('../src/finance.ts')
+  const { money } = await import('../src/format.ts')
   const grossInput = page.getByLabel('Gross salary', { exact: true })
   const inputFor = (n) => page.getByLabel('Salary ' + n + ' gross salary', { exact: true })
   const converter = page.getByLabel('Convert current salary to', { exact: true })
@@ -273,6 +281,10 @@ try {
     await inputFor(2).fill('100000')
     const expected = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(79180 / fx)
     assert.ok((await offers.first().innerText()).includes('£' + expected))
+    assert.equal(
+      await offers.first().locator('.home-equivalent').innerText(),
+      '≈ ' + money(byId.get('GB-ENG'), 100000 / fx) + ' GBP gross / yr',
+    )
     assert.deepEqual(await offers.first().locator('.us-deductions span').allInnerTexts(), [
       'Federal $13,170',
       'State $0',
@@ -393,6 +405,15 @@ try {
   assert.equal(await grossInput.inputValue(), '65,000')
   assert.match(await page.locator('.pay-context').innerText(), /780,000 \/ year/)
   const california = page.locator('.result').filter({ hasText: 'California' })
+  const hk = byId.get('HK')
+  const ca = byId.get('US-CA')
+  const matched = compare(hk, 780000, ca, fallback)
+  const convertedGross = california.locator('.home-equivalent')
+  assert.equal(
+    await california.locator('.required strong').innerText(),
+    money(ca, matched.required / 12),
+  )
+  assert.equal(await convertedGross.innerText(), '≈ ' + money(hk, matched.converted / 12) + ' HKD / mo')
   assert.equal(await california.locator('.required small').innerText(), 'USD / mo')
   const monthlyTax = await california.locator('.tax').innerText()
   assert.match(monthlyTax, /income tax/)
@@ -403,6 +424,7 @@ try {
   await btn('Yearly').click()
   assert.equal(await grossInput.inputValue(), '780,000')
   assert.equal(await california.locator('.required small').innerText(), 'USD / yr')
+  assert.equal(await convertedGross.innerText(), '≈ ' + money(hk, matched.converted) + ' HKD / yr')
   assert.equal(await california.locator('.tax').innerText(), monthlyTax)
   await grossInput.fill('65000')
   assert.match(await california.locator('.tax').innerText(), /8\.95%\s*Payroll only/)
@@ -414,6 +436,7 @@ try {
   const monthlyParams = new URLSearchParams(monthlyLink.hash.slice(1))
   assert.equal(monthlyParams.get('gross'), '780000')
   assert.equal(monthlyParams.get('period'), 'month')
+  assert.equal(monthlyParams.get('display'), 'both')
   await btn('Close').click()
   await setPosition(22.308, 113.9185)
   await locate.click()
