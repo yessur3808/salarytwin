@@ -8,6 +8,12 @@ The appearance controls use the device theme by default. Select Light or Dark to
 
 For a standalone calculator, run the build and open `SalaryTwin.html`. It includes the tax tables, exchange-rate snapshot, flags, font and map. It can run without a connection. Open a result to see both currencies, the deductions and a remove button.
 
+## Compare salaries and convert currency
+
+Select **Add salary** to compare up to five salaries including your current one. Each additional salary starts in your current location. You can change it independently, including to another state or city. The calculator applies each location’s deductions and shows the take-home difference in your current currency. **Yearly** and **Monthly** apply to all salaries. **Make current** swaps that salary with the first one and recalculates the destination table.
+
+**Convert currency** shows current gross and take-home pay at the selected reference rate. The destination table answers a separate question about what you would need to earn after local taxes. Shared links include all entered salaries and locations, the selected currency and the pay period. Rates can change between visits.
+
 ## Regional comparisons
 
 Choose **Location** for your starting location. Use **Add location** to search directly for a state, supported city, province or nation. Selecting the United States, Canada or United Kingdom opens the regional list and lets you add all remaining options. You can compare two locations in the same country. Open a result to change its region or see the tax breakdown.
@@ -30,7 +36,7 @@ GitHub Actions builds, tests and publishes `dist/` to GitHub Pages on pushes to 
 
 The four pages in `src/pages.ts` have different comparison presets and examples. The build renders each as HTML for crawlers and then React adds interactive controls. The [sitemap](https://yessur3808.github.io/salarytwin/sitemap.xml) contains only public presets. Use the project URL prefix and sitemap in Search Console to check discovery and indexing.
 
-The hosted version shares comparisons through URL fragments. The standalone version copies a text summary. Both contain the gross salary. Sharing is opt-in. The app requests the complete EUR rate table without transmitting the salary or country choices.
+The hosted version shares comparisons through URL fragments. The standalone version copies a text summary. Both include all entered salaries. Sharing is opt-in. The app requests the complete EUR rate table without transmitting the salary or country choices.
 
 ## Calculation
 

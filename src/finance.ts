@@ -6,7 +6,7 @@ import tables from './data/oecd.json' with { type: 'json' }
 import snapshot from './data/rates.json' with { type: 'json' }
 
 type Model = keyof typeof tables | 'SGP' | 'ARE' | 'HKG' | 'manual'
-type Currency = keyof typeof snapshot | 'EUR'
+export type Currency = keyof typeof snapshot | 'EUR'
 export type Country = {
   id: string
   model: Model
@@ -166,9 +166,13 @@ export function decodeCountry(code: string) {
 export const currencies = Object.keys(snapshot) as (keyof typeof snapshot)[]
 export const fallback = snapshot
 export type Rates = typeof snapshot
-export function exchange(from: Country, to: Country, rates: Rates) {
+export const currencyCodes: Currency[] = [...currencies, 'EUR' as const].sort()
+export function currencyRate(from: Currency, to: Currency, rates: Rates) {
   const rate = (c: Currency) => (c === 'EUR' ? 1 : rates[c].rate)
-  return rate(to.currency) / rate(from.currency)
+  return rate(to) / rate(from)
+}
+export function exchange(from: Country, to: Country, rates: Rates) {
+  return currencyRate(from.currency, to.currency, rates)
 }
 
 function uk(g: number, scottish: boolean) {
@@ -310,15 +314,46 @@ export function compare(home: Country, gross: number, dest: Country, rates: Rate
   const fx = exchange(home, dest, rates)
   const take = net(home, gross) * fx
   const required = grossFor(dest, take)
+  return salaryResult(gross, dest, required, fx, take)
+}
+
+function salaryResult(gross: number, dest: Country, required: number, fx: number, take: number) {
+  const converted = required / fx
   return {
     dest,
+    required,
+    converted,
     fx,
     take,
-    required,
-    converted: required / fx,
     rate: required ? 100 * (1 - take / required) : 0,
-    difference: gross ? 100 * (required / fx / gross - 1) : 0,
-    projected: outside(dest, required),
+    difference: gross ? 100 * (converted / gross - 1) : 0,
+    projected: required > 0 && outside(dest, required),
   }
 }
 export type Result = ReturnType<typeof compare>
+
+export const maxSalaries = 5
+export type Salary = { country: Country; annual: number }
+
+export function readOffers(params: URLSearchParams): Salary[] {
+  const offers: Salary[] = []
+  for (const value of params.getAll('offer')) {
+    const [amount, code, extra] = value.split(',')
+    if (!code || extra !== undefined || !(Number(amount) > 0 && Number(amount) < 12e12)) continue
+    const country = decodeCountry(code)
+    if (country) offers.push({ country, annual: Number(amount) })
+    if (offers.length === maxSalaries - 1) break
+  }
+  return offers
+}
+
+// An entered offer has its own gross pay. Convert the net after applying its local rules.
+export function evaluateSalary(
+  home: Country,
+  gross: number,
+  { country: dest, annual: required }: Salary,
+  rates: Rates,
+): Result {
+  const fx = exchange(home, dest, rates)
+  return salaryResult(gross, dest, required, fx, net(dest, required))
+}

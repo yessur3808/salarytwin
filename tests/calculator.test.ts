@@ -185,3 +185,52 @@ test('Warnings use the correct tax-year boundary and skip custom inputs', () => 
   }
   assert.equal(needsReview(decodeCountry('US~Denver:25')!, '2029-01-01'), false)
 })
+import { currencyRate, evaluateSalary, readOffers, currencyCodes } from '../src/finance.ts'
+
+test('Straight conversion preserves the original tax basis across available currencies', () => {
+  const rates = {
+    ...fallback,
+    USD: { rate: 1.2, date: '2026-12-24' },
+    GBP: { rate: 0.8, date: '2026-12-24' },
+  }
+  near(currencyRate('EUR', 'USD', rates), 1.2)
+  near(currencyRate('GBP', 'USD', rates), 1.5)
+  near(currencyRate('USD', 'EUR', rates), 1 / 1.2)
+  for (const code of currencyCodes) {
+    near(currencyRate(code, code, rates), 1)
+    near(currencyRate('GBP', code, rates) * currencyRate(code, 'GBP', rates), 1)
+  }
+  const uk = byId.get('GB-ENG')!
+  const offer = evaluateSalary(uk, 65000, { country: byId.get('US-TX')!, annual: 100000 }, rates)
+  near(offer.take, 79180)
+  near(offer.take / offer.fx, 79180 / 1.5)
+  near(offer.rate, 20.82)
+  near(offer.converted, 100000 / 1.5)
+  near(offer.difference, 100 * (100000 / 1.5 / 65000 - 1))
+  near(net(uk, 65000) * offer.fx, 48257.4 * 1.5)
+})
+
+test('Shared links accept up to four offers including duplicates and named locations', () => {
+  const params = new URLSearchParams()
+  for (const value of [
+    '-3,GB-ENG',
+    '0,US-TX',
+    'Infinity,US-NY',
+    '100,XX',
+    '12,US-CA,xx',
+    '100,US-CA',
+    '200,US-CA',
+    '123.45,US~Denver%2C%20CO:25',
+    '300,IN:30',
+    '400,GB-SCT',
+  ])
+    params.append('offer', value)
+  const offers = readOffers(new URLSearchParams(params.toString()))
+  assert.deepEqual(
+    offers.map((o) => o.annual),
+    [100, 200, 123.45, 300],
+  )
+  assert.equal(offers[2].country.region, 'Denver, CO')
+  near(net(offers[3].country, offers[3].annual), 210)
+  assert.deepEqual(readOffers(new URLSearchParams()), [])
+})

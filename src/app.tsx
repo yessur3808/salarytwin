@@ -11,6 +11,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ArrowLeftRight,
   CircleHelp,
   Globe2,
   Info,
@@ -30,15 +31,19 @@ import {
   encodeCountry,
   decodeCountry,
   fallback,
-  net,
-  outside,
+  currencyCodes,
+  currencyRate,
+  evaluateSalary,
+  maxSalaries,
+  readOffers,
+  type Salary,
   type Country,
   type Result,
 } from './finance.ts'
 import { Detail, Flag, Method, Note, Picker, RateForm, Share, World } from './components.tsx'
-import { coverage } from './regions.ts'
+import { Place, SalaryFields, Offer, Converter } from './salaries.tsx'
 import { useRates } from './rates.ts'
-import { money, normalize, percent, salaryText } from './format.ts'
+import { money, percent, salaryText } from './format.ts'
 
 type Order = 'country' | 'gross' | 'tax' | 'difference'
 type Panel = 'home' | 'add' | 'breakdown' | 'help' | 'share' | Result | null
@@ -143,16 +148,6 @@ function DisplayCurrency({
   )
 }
 
-function Place({ country }: { country: Country }) {
-  const reference = coverage[country.id]
-  return (
-    <span className="place">
-      {reference ? country.name : (country.region ?? country.name)}
-      {country.region && <small>{reference ?? country.name}</small>}
-    </span>
-  )
-}
-
 function Difference({ n }: { n: number }) {
   const same = Math.abs(n) < 0.05
   return (
@@ -187,7 +182,14 @@ export function App({ url }: { url: URL }) {
   const [selected, setSelected] = useState(initialDestinations)
   const [annual, setAnnual] = useState(initialGross)
   const [period, setPeriod] = useState(initialPeriod)
-  const [amount, setAmount] = useState(salaryText(annual / period))
+  const [offers, setOffers] = useState(() =>
+    readOffers(params).map((offer, id) => ({ ...offer, id, added: false })),
+  )
+  const nextId = useRef(offers.length)
+  const [conversion, setTarget] = useState(() =>
+    currencyCodes.find((code) => code === params.get('convert') && code !== home.currency),
+  )
+  const defaultCurrency = home.currency === 'USD' ? 'EUR' : 'USD'
   const [local, setLocal] = useState(params.get('display') !== 'home')
   const [edit, setEdit] = useState<Country | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
@@ -195,18 +197,26 @@ export function App({ url }: { url: URL }) {
   const [order, setOrder] = useState<{ key: Order; dir: number } | null>(null)
   const rates = useRates()
   const close = () => setPanel(null)
-  const take = net(home, annual)
-  const projected = outside(home, annual)
+  const current = evaluateSalary(home, annual, { country: home, annual }, rates)
+  const { take, projected } = current
   const valid = annual > 0
   const unit = period === 1 ? 'year' : 'month'
   const rows = selected.map((dest) => compare(home, annual, dest, rates))
-  const usesFx = selected.some((c) => c.currency !== home.currency)
+  const comparisons = offers.map((offer) => evaluateSalary(home, annual, offer, rates))
+  const places = [
+    ...new Map(
+      [home, ...offers.map((o) => o.country), ...selected].map((c) => [encodeCountry(c), c]),
+    ).values(),
+  ]
+  const allCurrencies = places.map((c) => c.currency)
+  if (conversion) allCurrencies.push(conversion)
+  const usesFx = allCurrencies.some((code) => code !== home.currency)
   const dated = !usesFx
     ? []
     : [
         ...new Set(
-          [home, ...selected]
-            .map((c) => (c.currency === 'EUR' ? null : rates[c.currency].date))
+          allCurrencies
+            .map((code) => (code === 'EUR' ? null : rates[code].date))
             .filter((s): s is string => !!s),
         ),
       ].sort()
@@ -218,13 +228,16 @@ export function App({ url }: { url: URL }) {
   })
   const dates = dated.length ? date.formatRange(new Date(dated[0]), new Date(dated.at(-1)!)) : ''
   const link = new URL(url.href)
-  link.hash = new URLSearchParams({
+  const shared = new URLSearchParams({
     from: encodeCountry(home),
     gross: String(annual),
     period: unit,
     to: selected.map(encodeCountry).join(','),
     display: local ? 'local' : 'home',
-  }).toString()
+  })
+  for (const offer of offers) shared.append('offer', offer.annual + ',' + encodeCountry(offer.country))
+  if (conversion) shared.set('convert', conversion)
+  link.hash = shared.toString()
   if (order) {
     const { key, dir } = order
     rows.sort(
@@ -253,10 +266,14 @@ export function App({ url }: { url: URL }) {
       </button>
     )
   }
+  function changeHome(c: Country) {
+    if (c.id !== home.id) setSelected(selected.map((dest) => (dest.id === c.id ? home : dest)))
+    if (c.currency === conversion) setTarget(home.currency)
+    setHome(c)
+  }
   function choose(c: Country) {
     if (panel === 'home') {
-      setSelected(selected.map((dest) => (dest.id === c.id ? home : dest)))
-      setHome(c)
+      changeHome(c)
     } else {
       setSelected([c, ...selected])
       setOrder(null)
@@ -272,9 +289,10 @@ export function App({ url }: { url: URL }) {
     const timer = setInterval(tick, 3600000)
     return () => clearInterval(timer)
   }, [])
-  const staleTax = [home, ...selected].filter((c) => needsReview(c, today))
+  const staleTax = places.filter((c) => needsReview(c, today))
   const staleFx = today && dated.length > 0 && Date.parse(today) - Date.parse(dated[0]) > 7 * 86400000
-  const custom = [home, ...selected].filter((c) => c.model === 'manual')
+  const custom = places.filter((c) => c.model === 'manual')
+  const conversionRate = conversion ? currencyRate(home.currency, conversion, rates) : 1
   const summary = [
     site.name +
       ' · ' +
@@ -285,6 +303,35 @@ export function App({ url }: { url: URL }) {
       home.currency +
       ' gross per ' +
       unit,
+    conversion &&
+      'Current salary in ' +
+        conversion +
+        ' · ' +
+        salaryText((annual * conversionRate) / period) +
+        ' gross · ' +
+        salaryText((take * conversionRate) / period) +
+        ' take-home',
+    ...comparisons.map(
+      (offer, i) =>
+        'Salary ' +
+        (i + 2) +
+        ' · ' +
+        fullName(offer.dest) +
+        ' · ' +
+        money(offer.dest, offer.required / period) +
+        ' ' +
+        offer.dest.currency +
+        ' gross · ' +
+        money(offer.dest, offer.take / period) +
+        ' ' +
+        offer.dest.currency +
+        ' take-home (' +
+        money(home, offer.take / offer.fx / period) +
+        ' ' +
+        home.currency +
+        ')' +
+        (offer.projected ? '*' : ''),
+    ),
     'Gross salaries matching ' +
       money(home, take / period) +
       ' ' +
@@ -301,10 +348,10 @@ export function App({ url }: { url: URL }) {
         (r.projected ? '*' : ''),
     ),
     'Single, no children. Excludes cost of living. Tax basis: ' +
-      [home, ...selected].map((c) => fullName(c) + ' (' + taxYear(c) + ')').join(', '),
+      places.map((c) => fullName(c) + ' (' + taxYear(c) + ')').join(', '),
     ...custom.map((c) => fullName(c) + ' uses a custom ' + c.customRate + '% effective tax rate.'),
     dates && 'Exchange rates ' + dates,
-    (projected || rows.some((r) => r.projected)) &&
+    (projected || comparisons.some((o) => o.projected) || rows.some((r) => r.projected)) &&
       'Includes projections outside the OECD salary range.',
   ]
     .filter(Boolean)
@@ -335,7 +382,7 @@ export function App({ url }: { url: URL }) {
             <button
               aria-label="Share comparison"
               className="outline share"
-              disabled={!valid}
+              disabled={!valid || offers.some((o) => !o.annual)}
               onClick={() => setPanel('share')}
             >
               <Share2 />
@@ -360,65 +407,16 @@ export function App({ url }: { url: URL }) {
         <section className="card calculator">
           <div className="entry">
             <div className="line">
-              <h2>Your salary</h2>
+              <h2>{offers.length ? 'Current salary' : 'Your salary'}</h2>
               <div className="toggle" role="group" aria-label="Pay period">
                 {[1, 12].map((p) => (
-                  <button
-                    key={p}
-                    aria-pressed={period === p}
-                    onClick={() => {
-                      setPeriod(p)
-                      setAmount(annual ? salaryText(annual / p) : '')
-                    }}
-                  >
+                  <button key={p} aria-pressed={period === p} onClick={() => setPeriod(p)}>
                     {p === 1 ? 'Yearly' : 'Monthly'}
                   </button>
                 ))}
               </div>
             </div>
-            <div className="fields">
-              <div>
-                <span className="label">Location</span>
-                <button
-                  className="field country-field"
-                  aria-label={'Your country, ' + fullName(home)}
-                  onClick={() => setPanel('home')}
-                >
-                  <Flag country={home} />
-                  <Place country={home} />
-                  <ChevronDown size={18} />
-                </button>
-              </div>
-              <label>
-                <span className="label">Gross salary</span>
-                <span className="field pay">
-                  <span>{home.symbol}</span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    aria-label="Gross salary"
-                    placeholder="0"
-                    value={amount}
-                    aria-invalid={!valid}
-                    onFocus={(e) => e.target.select()}
-                    onChange={(e) => {
-                      const el = e.currentTarget
-                      const next = normalize(el.value)
-                      if (next === null) return
-                      const end = el.selectionStart ?? el.value.length
-                      const rest = el.value.slice(end).replace(/,/g, '').length
-                      let pos = next.length
-                      for (let i = 0; i < rest && pos > 0;) if (next[--pos] !== ',') i++
-                      setAmount(next)
-                      setAnnual(Number(next.replaceAll(',', '')) * period)
-                      queueMicrotask(() => el.setSelectionRange(pos, pos))
-                    }}
-                    onBlur={() => setAmount(annual ? salaryText(annual / period) : '')}
-                  />
-                  {home.symbol !== home.currency && <small>{home.currency}</small>}
-                </span>
-              </label>
-            </div>
+            <SalaryFields {...{ home, annual, period, setAnnual }} pick={() => setPanel('home')} />
           </div>
           <div className="summary">
             <div>
@@ -440,8 +438,8 @@ export function App({ url }: { url: URL }) {
               <div className="deductions">
                 {valid ? (
                   <>
-                    {money(home, (annual - take) / period)} deducted ·{' '}
-                    {percent((1 - take / annual) * 100)} effective rate
+                    {money(home, (annual - take) / period)} deducted · {percent(current.rate)} effective
+                    rate
                   </>
                 ) : (
                   'Enter a gross salary above zero.'
@@ -455,6 +453,59 @@ export function App({ url }: { url: URL }) {
               </div>
             </div>
           </div>
+
+          {offers.map((offer, i) => {
+            const update = (value: Salary) =>
+              setOffers(offers.map((item) => (item === offer ? { ...item, ...value } : item)))
+            return (
+              <Offer
+                key={offer.id}
+                number={i + 2}
+                salary={offer}
+                row={comparisons[i]}
+                {...{ home, take, period, annual, update }}
+                focus={offer.added}
+                remove={() => setOffers(offers.filter((item) => item !== offer))}
+                swap={() => {
+                  update({ country: home, annual })
+                  changeHome(offer.country)
+                  setAnnual(offer.annual)
+                }}
+              />
+            )
+          })}
+          <div className="salary-actions">
+            <button
+              disabled={offers.length >= maxSalaries - 1}
+              onClick={() => {
+                const id = nextId.current++
+                setOffers([...offers, { id, country: home, annual: 0, added: true }])
+              }}
+            >
+              <Plus size={17} />
+              Add salary{' '}
+              {offers.length > 0 && (
+                <small>
+                  {offers.length + 1}/{maxSalaries}
+                </small>
+              )}
+            </button>
+            <button
+              aria-expanded={!!conversion}
+              onClick={() => setTarget(conversion ? undefined : defaultCurrency)}
+            >
+              <ArrowLeftRight size={16} />
+              {conversion ? 'Hide conversion' : 'Convert currency'}
+            </button>
+          </div>
+          {conversion && (
+            <Converter
+              {...{ home, annual, take, period, rates }}
+              fx={conversionRate}
+              target={conversion}
+              setTarget={setTarget}
+            />
+          )}
         </section>
         <section aria-label="Salary comparison">
           <div className="line toolbar">
@@ -534,7 +585,7 @@ export function App({ url }: { url: URL }) {
               </div>
             )}
           </div>
-          {(projected || rows.some((row) => row.projected)) && (
+          {(projected || comparisons.some((o) => o.projected) || rows.some((row) => row.projected)) && (
             <p className="warning">
               * Projected beyond the OECD salary range. These estimates are less reliable.
             </p>
@@ -586,16 +637,7 @@ export function App({ url }: { url: URL }) {
           period={period}
           gross={annual}
           close={close}
-          row={{
-            dest: home,
-            required: annual,
-            converted: annual,
-            take,
-            rate: 100 * (1 - take / annual),
-            fx: 1,
-            difference: 0,
-            projected,
-          }}
+          row={current}
           edit={() => setPanel('home')}
         />
       )}

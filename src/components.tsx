@@ -409,8 +409,8 @@ export function Share({ url, summary, close }: { url: string; summary: string; c
     <Modal title="Share comparison" close={close}>
       <p>
         {offline
-          ? 'Copy a text summary to share. It includes your gross salary.'
-          : 'Anyone with this link can see your gross salary and selected countries. Exchange rates may change when they open it.'}
+          ? 'Copy a text summary to share. It includes all entered salaries and locations.'
+          : 'Anyone with this link can see all entered salaries and locations. Exchange rates may change when they open it.'}
       </p>
       <textarea
         className="field url"
@@ -487,6 +487,16 @@ export function MethodContent() {
         We find the lowest gross pay that reaches the converted amount. The percentage difference
         compares gross salaries in your starting currency. A negative value means you would need to earn
         less.
+      </p>
+      <h3>Comparing offers and converting pay</h3>
+      <p>
+        Add up to four other salaries. Each salary uses its own location’s taxes. We compare take-home
+        pay in your current currency, using the same pay period. Select “Make current” to use another
+        salary for the equivalent salaries below.
+      </p>
+      <p>
+        Convert currency shows your current gross and net pay at reference exchange rates. It keeps the
+        same tax calculation.
       </p>
       <h3>Data and limitations</h3>
       <p>

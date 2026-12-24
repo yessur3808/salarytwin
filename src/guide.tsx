@@ -17,8 +17,8 @@ export function Guide({ page, base }: { page: Page; base: string }) {
           <summary>What happens to my salary data?</summary>
           <p>
             Your browser calculates your salary locally. It requests exchange rates without sending your
-            pay or locations. If you share a comparison, anyone who receives it can see the salary and
-            locations.
+            pay or locations. If you share a comparison, anyone who receives it can see all entered
+            salaries and locations.
           </p>
         </details>
         <details>
