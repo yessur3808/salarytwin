@@ -2,7 +2,7 @@
 
 [Compare international salaries](https://yessur3808.github.io/salarytwin/) or start with [US states](https://yessur3808.github.io/salarytwin/us-salary-comparison-by-state/), [Canadian provinces](https://yessur3808.github.io/salarytwin/canada-salary-comparison-by-province/) or [UK nations](https://yessur3808.github.io/salarytwin/uk-take-home-pay-comparison/).
 
-Enter a gross salary and find out what you would need to earn elsewhere for the same take-home pay. The default is a single employee without children. Use **Tax settings** to adjust the US household or add deductions by location. Living costs are excluded.
+Enter a gross salary and find out what you would need to earn elsewhere for the same take-home pay. The default is a single employee without children. Use **Tax settings** to adjust the US household or add deductions by location. Equivalent salaries exclude living costs. You can enter expenses separately in Disposable income.
 
 The appearance controls use the device theme by default. Select Light or Dark to override it. The browser stores only the appearance preference. Select the take-home amount’s label or a result to see its tax year and sources.
 
@@ -39,6 +39,14 @@ Select **Add salary** to compare up to five salaries including your current one.
 Choose **Location** for your starting location. Use **Add location** to search directly for a state, supported city, province or nation. Selecting the United States, Canada or United Kingdom opens the regional list and lets you add all remaining options. You can compare two locations in the same country. Open a result to change its region or see the tax breakdown.
 
 Regional links store identifiers like `US-CA`, `US-TX`, `CA-ON` and `GB-SCT`. Older country-only links open with California, Ontario and England as clearly labeled examples. Review those choices before relying on an old link.
+
+## Explore a salary
+
+- **World map** colors each supported area by the percentage change in gross salary needed to match the current take-home pay. Choose a region to zoom, or use the location list. **Surprise me** draws an eligible economy and then a location, excluding custom rates, the current home, the previous pick and projections outside the OECD range.
+- **Leaderboard** ranks take-home on the same gross salary or the gross needed to match your net. It ranks in the home currency and excludes OECD projections unless you opt in.
+- **Where am I rich?** compares annual gross salary at market exchange rates with national income percentile thresholds. The [World Inequality Database](https://wid.world/codes-dictionary/) series `tptinc992j` measures pre-tax national income among adults aged 20 and over, with couples’ income split equally. It includes capital income. A rank of P90–91 means the amount reached the 90th percentile cutoff and fell below the 91st. These estimates do not adjust for inflation, wealth, local prices or household circumstances.
+- **Disposable income** subtracts editable monthly expenses from estimated cash after payroll deductions. The optional example allocates 30%, 12%, 7%, 6% and 10% of net pay to housing, groceries, transport, bills and other costs. It is illustrative. Budgets are held in memory by tax location and excluded from links and summaries.
+- **City showdown** compares two to five cities at equal gross pay. Each shows its tax area. Only the five separately modeled US cities use explicit city schedules. After all cities have a budget, rankings use the remaining balance converted to home currency.
 
 ## Development
 
@@ -86,6 +94,7 @@ The state and provincial models are in `src/regions.ts`. To regenerate `src/data
 
 GitHub Actions runs a weekly refresh on Tuesdays at 05:17 UTC. You can also select **Refresh validated tax and exchange-rate snapshots** in the Pages workflow. The refresh runs in a read-only build job. A separate job commits the five tested JSON files to main before Pages publishes the same build. A failed build leaves the previous site in place.
 
+- Run `python3 scripts/percentiles.py` to refresh WID thresholds. Pass a cache directory for local development and omit it for fresh [bulk files](https://wid.world/bulk_download/). The first scheduled Tuesday each month and manual refreshes check for new observations. The importer checks local currency, all 99 thresholds, year progression and median changes before replacing the snapshot. A failed import warns and keeps the previous snapshot.
 - Run `python3 scripts/data.py` with Python 3.12 to refresh OECD observations via DBnomics and Frankfurter rates. Each OECD country uses its newest complete 201-point year. The script checks for missing data, large changes and regressions. The app checks currencies on load and hourly while visible. It keeps earlier rates when a quote is invalid, older or missing.
 - Scheduled state refreshes use the latest compatible PolicyEngine-US 2.x release for the year in `src/data/rules.json`. The generator records versions in `src/data/state-model.json` and checks changes against the last snapshot. Review any flagged changes against official schedules before accepting them.
 - The separate `review` job runs `python3 scripts/check_rules.py` and reports expired models without blocking unrelated data refreshes. The UI also flags prior tax years and exchange rates older than seven days. Monitor Actions for failed jobs. OECD publication can lag current law.

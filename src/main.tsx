@@ -1,6 +1,7 @@
 import { createRoot, hydrateRoot } from 'react-dom/client'
 import { App } from './app.tsx'
 import './style.css'
+import './explore.css'
 
 const root = document.getElementById('root')!
 const app = <App url={new URL(location.href)} />

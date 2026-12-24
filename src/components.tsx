@@ -410,7 +410,8 @@ export function Share({ url, summary, close }: { url: string; summary: string; c
       <p>
         {offline
           ? 'Copy a text summary to share. It includes all entered salaries, locations and tax settings.'
-          : 'Anyone with this link can see all entered salaries, locations and tax settings. Exchange rates may change when they open it.'}
+          : 'Anyone with this link can see all entered salaries, locations and tax settings. Exchange rates may change when they open it.'}{' '}
+        Budgets and exploration views stay private.
       </p>
       <textarea
         className="field url"

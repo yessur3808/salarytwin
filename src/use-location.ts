@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { countryCode, type Country } from './finance.ts'
 import { matchLocation, timeZoneSuggestion, type Boundaries } from './location.ts'
 
-async function boundaries(signal: AbortSignal): Promise<Boundaries> {
+export async function boundaries(signal: AbortSignal): Promise<Boundaries> {
   const embedded = document.getElementById('location-boundaries')
   if (embedded?.textContent) return JSON.parse(embedded.textContent)
   const response = await fetch(import.meta.env.BASE_URL + 'regions.json?v=2', {

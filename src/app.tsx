@@ -1,3 +1,4 @@
+import { Explore } from './explorer.tsx'
 import site from '../site.json'
 import { SettingsForm } from './settings-form.tsx'
 import { households, readSettings, writeSettings } from './tax-settings.ts'
@@ -621,135 +622,143 @@ export function App({ url }: { url: URL }) {
             />
           )}
         </section>
-        <section aria-label="Salary comparison">
-          <div className="line toolbar">
-            <h2>
-              Equivalent salaries{' '}
-              {valid && !!rows.length && (
-                <button
-                  aria-label="Sort results"
-                  className="sort-mobile"
-                  aria-expanded={sorting}
-                  onClick={() => setSorting(!sorting)}
-                >
-                  <ArrowUpDown size={15} />
-                  Sort
-                </button>
-              )}
-            </h2>
-            <div className="actions">
-              {rows.some(({ dest }) => dest.currency !== home.currency) && (
-                <DisplayCurrency {...{ home, display, setDisplay }} />
-              )}
-              <button className="primary" onClick={add}>
-                <Plus />
-                Add location
-              </button>
-            </div>
-          </div>
-          {valid && rows.some(({ dest }) => dest.model === 'USA') && (
-            <p className="tax-note">{usTaxNote} Select a location for the breakdown.</p>
-          )}
-          <div className="card results">
-            {valid && rows.length ? (
-              <>
-                <div className={'row head' + (sorting ? ' open' : '')}>
-                  <div>{sortButton('country', 'Location')}</div>
-                  <div>{sortButton('gross', 'Gross salary needed')}</div>
-
-                  <div>{sortButton('tax', 'Deductions')}</div>
-                  <div>{sortButton('difference', 'vs. ' + shortName)}</div>
-                  <div />
-                </div>
-                {rows.map((row) => {
-                  const { dest, required, converted, rate, difference } = row
-                  const shown = display === 'home' ? home : dest
-                  const gross = display === 'home' ? converted : required
-                  const term = period === 12 ? 'mo' : 'yr'
-                  return (
-                    <button key={dest.id} className="row result" onClick={() => setPanel(row)}>
-                      <span className="name">
-                        <Flag country={dest} />
-                        <Place country={dest} />
-                      </span>
-                      <span className="required">
-                        <strong>
-                          {money(shown, gross / period)}
-                          {row.projected ? '*' : ''}
-                        </strong>
-                        <small>
-                          {shown.currency} / {term}
-                        </small>
-                        {display === 'both' && dest.currency !== home.currency && (
-                          <span className="home-equivalent">
-                            ≈ {money(home, converted / period)} {home.currency} / {term}
-                          </span>
-                        )}
-                      </span>
-                      <span className="tax">
-                        <span className="mobile-label">Deducted </span>
-                        {percent(rate)}
-                        {row.incomeRate !== undefined && (
-                          <small>
-                            {row.payrollOnly ? 'Payroll only' : percent(row.incomeRate) + ' income tax'}
-                          </small>
-                        )}
-                      </span>
-                      <span className="delta">
-                        <span className="vs">vs. {shortName}</span>
-                        <Difference n={difference} />
-                      </span>
-                      <ChevronRight className="chevron" size={18} />
-                    </button>
-                  )
-                })}
-              </>
-            ) : (
-              <div className="empty">
-                {!valid ? (
-                  'Enter a positive gross salary to compare take-home pay.'
-                ) : !take ? (
-                  'Your deductions use all available pay. Reduce them in Tax settings to compare salaries.'
-                ) : (
-                  <button className="help" onClick={add}>
-                    <Plus />
-                    Add a location to start comparing
+        <Explore
+          {...{ home, annual, period, rates, settings, selected, today }}
+          take={take}
+          add={choose}
+        >
+          <section aria-label="Salary comparison">
+            <div className="line toolbar">
+              <h2>
+                Equivalent salaries{' '}
+                {valid && !!rows.length && (
+                  <button
+                    aria-label="Sort results"
+                    className="sort-mobile"
+                    aria-expanded={sorting}
+                    onClick={() => setSorting(!sorting)}
+                  >
+                    <ArrowUpDown size={15} />
+                    Sort
                   </button>
                 )}
+              </h2>
+              <div className="actions">
+                {rows.some(({ dest }) => dest.currency !== home.currency) && (
+                  <DisplayCurrency {...{ home, display, setDisplay }} />
+                )}
+                <button className="primary" onClick={add}>
+                  <Plus />
+                  Add location
+                </button>
               </div>
+            </div>
+            {valid && rows.some(({ dest }) => dest.model === 'USA') && (
+              <p className="tax-note">{usTaxNote} Select a location for the breakdown.</p>
             )}
-          </div>
-          {(projected || comparisons.some((o) => o.projected) || rows.some((row) => row.projected)) && (
-            <p className="warning">
-              * Projected beyond the OECD salary range. These estimates are less reliable.
-            </p>
-          )}
-          {custom.length > 0 && (
-            <p className="warning">
-              Custom tax rates apply to {custom.map(fullName).join(', ')}. They stay fixed as pay
-              changes.
-            </p>
-          )}
-          {staleTax.length > 0 && (
-            <p className="warning">
-              Earlier tax year for {staleTax.map(fullName).join(', ')}. Check current rules before
-              relying on these estimates.
-            </p>
-          )}
-          {staleFx && <p className="warning">Some exchange rates are more than a week old.</p>}
-          <footer>
-            <button onClick={() => setPanel('help')}>
-              <Note>
-                {personal ? 'Assumptions and tax sources' : 'Single, no children · Tax sources'}
-              </Note>
-            </button>
-            {dates && (
-              <span>
-                {rates === fallback ? 'Saved exchange rates' : 'Exchange rates'} · {dates}
-              </span>
+            <div className="card results">
+              {valid && rows.length ? (
+                <>
+                  <div className={'row head' + (sorting ? ' open' : '')}>
+                    <div>{sortButton('country', 'Location')}</div>
+                    <div>{sortButton('gross', 'Gross salary needed')}</div>
+
+                    <div>{sortButton('tax', 'Deductions')}</div>
+                    <div>{sortButton('difference', 'vs. ' + shortName)}</div>
+                    <div />
+                  </div>
+                  {rows.map((row) => {
+                    const { dest, required, converted, rate, difference } = row
+                    const shown = display === 'home' ? home : dest
+                    const gross = display === 'home' ? converted : required
+                    const term = period === 12 ? 'mo' : 'yr'
+                    return (
+                      <button key={dest.id} className="row result" onClick={() => setPanel(row)}>
+                        <span className="name">
+                          <Flag country={dest} />
+                          <Place country={dest} />
+                        </span>
+                        <span className="required">
+                          <strong>
+                            {money(shown, gross / period)}
+                            {row.projected ? '*' : ''}
+                          </strong>
+                          <small>
+                            {shown.currency} / {term}
+                          </small>
+                          {display === 'both' && dest.currency !== home.currency && (
+                            <span className="home-equivalent">
+                              ≈ {money(home, converted / period)} {home.currency} / {term}
+                            </span>
+                          )}
+                        </span>
+                        <span className="tax">
+                          <span className="mobile-label">Deducted </span>
+                          {percent(rate)}
+                          {row.incomeRate !== undefined && (
+                            <small>
+                              {row.payrollOnly
+                                ? 'Payroll only'
+                                : percent(row.incomeRate) + ' income tax'}
+                            </small>
+                          )}
+                        </span>
+                        <span className="delta">
+                          <span className="vs">vs. {shortName}</span>
+                          <Difference n={difference} />
+                        </span>
+                        <ChevronRight className="chevron" size={18} />
+                      </button>
+                    )
+                  })}
+                </>
+              ) : (
+                <div className="empty">
+                  {!valid ? (
+                    'Enter a positive gross salary to compare take-home pay.'
+                  ) : !take ? (
+                    'Your deductions use all available pay. Reduce them in Tax settings to compare salaries.'
+                  ) : (
+                    <button className="help" onClick={add}>
+                      <Plus />
+                      Add a location to start comparing
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            {(projected ||
+              comparisons.some((o) => o.projected) ||
+              rows.some((row) => row.projected)) && (
+              <p className="warning">
+                * Projected beyond the OECD salary range. These estimates are less reliable.
+              </p>
             )}
-          </footer>
-        </section>
+            {custom.length > 0 && (
+              <p className="warning">
+                Custom tax rates apply to {custom.map(fullName).join(', ')}. They stay fixed as pay
+                changes.
+              </p>
+            )}
+            {staleTax.length > 0 && (
+              <p className="warning">
+                Earlier tax year for {staleTax.map(fullName).join(', ')}. Check current rules before
+                relying on these estimates.
+              </p>
+            )}
+          </section>
+        </Explore>
+        {staleFx && <p className="warning">Some exchange rates are more than a week old.</p>}
+        <footer>
+          <button onClick={() => setPanel('help')}>
+            <Note>{personal ? 'Assumptions and tax sources' : 'Single, no children · Tax sources'}</Note>
+          </button>
+          {dates && (
+            <span>
+              {rates === fallback ? 'Saved exchange rates' : 'Exchange rates'} · {dates}
+            </span>
+          )}
+        </footer>
         {!offline && <Guide page={page} base={base} />}
       </main>
       {detectedRate && (

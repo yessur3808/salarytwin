@@ -24,6 +24,22 @@ export function Guide({ page, base }: { page: Page; base: string }) {
           </p>
         </details>
         <details>
+          <summary>How do the income rankings and city comparisons work?</summary>
+          <p>
+            Where am I rich? compares your annual gross salary at market exchange rates with{' '}
+            <a href="https://wid.world/codes-dictionary/">World Inequality Database</a> income
+            thresholds. These national estimates include earnings and capital income. They do not measure
+            wealth or the cost of living. The salary world map shows the gross pay needed to match your
+            take-home.
+          </p>
+          <p>
+            City showdown compares take-home at the same gross salary. Check each city’s tax area, then
+            enter monthly expenses in Disposable income to compare the money left after costs. Example
+            budgets use fixed shares of take-home. Budgets stay in the current tab and are excluded from
+            shared links.
+          </p>
+        </details>
+        <details>
           <summary>What happens to my salary data?</summary>
           <p>
             Your browser calculates your salary locally. It requests exchange rates without sending your
