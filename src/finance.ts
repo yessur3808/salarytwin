@@ -1,3 +1,4 @@
+import { defaults, type TaxSettings } from './tax-settings.ts'
 import rules from './data/rules.json' with { type: 'json' }
 import years from './data/years.json' with { type: 'json' }
 import { cities, coverage, regions, tax, usTaxes, usGross, canadaTaxes } from './regions.ts'
@@ -111,8 +112,12 @@ export function fullName(c: Country) {
 export function countryCode(c: Country) {
   return c.id.slice(0, 2)
 }
-export function regionalTaxes(c: Country, gross: number) {
-  if (c.model === 'USA') return usTaxes(c.id.slice(3), gross)
+export function regionalTaxes(
+  c: Country,
+  gross: number,
+  settings = defaults,
+): ReturnType<typeof usTaxes> | ReturnType<typeof canadaTaxes> | null {
+  if (c.model === 'USA') return usTaxes(c.id.slice(3), gross, settings)
   if (c.model === 'CAN') return canadaTaxes(c.id.slice(3), gross)
   return null
 }
@@ -260,7 +265,11 @@ export function outside(c: Country, gross: number) {
 
 // Net at 50–250% of the national average wage, spaced one percentage point apart.
 // Beyond the upper endpoint use the slope over the final ten intervals.
-export function net(c: Country, g: number): number {
+export function net(c: Country, g: number, settings = defaults): number {
+  return Math.max(0, afterTaxes(c, g, settings) - (settings.byPlace[c.id]?.monthly ?? 0) * 12)
+}
+
+function afterTaxes(c: Country, g: number, settings: TaxSettings): number {
   if (g <= 0) return 0
   switch (c.model) {
     case 'manual':
@@ -270,7 +279,7 @@ export function net(c: Country, g: number): number {
       return uk(g, c.id === 'GB-SCT')
     case 'CAN':
     case 'USA':
-      return regionalTaxes(c, g)!.net
+      return regionalTaxes(c, g, settings)!.net
     case 'SGP':
       return singapore(g)
     case 'ARE':
@@ -286,9 +295,10 @@ export function net(c: Country, g: number): number {
   return a[j] + (i - j) * (a[j + 1] - a[j])
 }
 
-export function grossFor(c: Country, target: number) {
+export function grossFor(c: Country, target: number, settings = defaults) {
   if (target <= 0) return 0
-  if (c.model === 'USA') return usGross(c.id.slice(3), target)
+  target += (settings.byPlace[c.id]?.monthly ?? 0) * 12
+  if (c.model === 'USA') return usGross(c.id.slice(3), target, settings)
   if (c.model === 'manual') return target / net(c, 1)
   const t = table(c)
   if (t) {
@@ -310,19 +320,33 @@ export function grossFor(c: Country, target: number) {
   return hi
 }
 
-export function compare(home: Country, gross: number, dest: Country, rates: Rates) {
+export function compare(home: Country, gross: number, dest: Country, rates: Rates, settings = defaults) {
   const fx = exchange(home, dest, rates)
-  const take = net(home, gross) * fx
-  const required = grossFor(dest, take)
-  return salaryResult(gross, dest, required, fx, take)
+  const take = net(home, gross, settings) * fx
+  const required = grossFor(dest, take, settings)
+  return salaryResult(gross, dest, required, fx, take, settings)
 }
 
-function salaryResult(gross: number, dest: Country, required: number, fx: number, take: number) {
+function salaryResult(
+  gross: number,
+  dest: Country,
+  required: number,
+  fx: number,
+  take: number,
+  settings: TaxSettings,
+) {
   const converted = required / fx
+  const parts = regionalTaxes(dest, required, settings)
+  const monthly = settings.byPlace[dest.id]?.monthly ?? 0
+  const extra = monthly ? Math.min(monthly * 12, afterTaxes(dest, required, settings)) : 0
   return {
     dest,
     required,
     converted,
+    parts,
+    household: settings.household,
+    monthly,
+    extra,
     fx,
     take,
     rate: required ? 100 * (1 - take / required) : 0,
@@ -353,7 +377,8 @@ export function evaluateSalary(
   gross: number,
   { country: dest, annual: required }: Salary,
   rates: Rates,
+  settings = defaults,
 ): Result {
   const fx = exchange(home, dest, rates)
-  return salaryResult(gross, dest, required, fx, net(dest, required))
+  return salaryResult(gross, dest, required, fx, net(dest, required, settings), settings)
 }

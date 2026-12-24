@@ -1,4 +1,6 @@
 import site from '../site.json'
+import { SettingsForm } from './settings-form.tsx'
+import { households, readSettings, writeSettings } from './tax-settings.ts'
 import { Guide } from './guide.tsx'
 import { pages } from './pages.ts'
 import { useEffect, useRef, useState } from 'react'
@@ -17,6 +19,7 @@ import {
   Info,
   Plus,
   Share2,
+  SlidersHorizontal,
   Sun,
   Moon,
   Monitor,
@@ -41,13 +44,13 @@ import {
   type Result,
 } from './finance.ts'
 import { Detail, Flag, Method, Note, Picker, RateForm, Share, World } from './components.tsx'
-import { Place, SalaryFields, Offer, Converter, USDeductions } from './salaries.tsx'
+import { Place, SalaryFields, Offer, Converter, Deductions } from './salaries.tsx'
 import { useCurrentLocation } from './use-location.ts'
 import { useRates } from './rates.ts'
 import { money, percent, salaryText } from './format.ts'
 
 type Order = 'country' | 'gross' | 'tax' | 'difference'
-type Panel = 'home' | 'add' | 'breakdown' | 'help' | 'share' | Result | null
+type Panel = 'home' | 'add' | 'breakdown' | 'help' | 'share' | 'settings' | Result | null
 
 const themes = { system: Monitor, light: Sun, dark: Moon }
 const usTaxNote = 'US estimates include federal and state income taxes plus employee payroll deductions.'
@@ -199,6 +202,9 @@ export function App({ url }: { url: URL }) {
   const [offers, setOffers] = useState(() =>
     readOffers(params).map((offer, id) => ({ ...offer, id, added: false })),
   )
+  const [settings, setSettings] = useState(() =>
+    readSettings(params, [initialHome, ...initialDestinations, ...offers.map((o) => o.country)]),
+  )
   const nextId = useRef(offers.length)
   const [conversion, setTarget] = useState(() =>
     currencyCodes.find((code) => code === params.get('convert') && code !== home.currency),
@@ -211,17 +217,30 @@ export function App({ url }: { url: URL }) {
   const [order, setOrder] = useState<{ key: Order; dir: number } | null>(null)
   const rates = useRates()
   const close = () => setPanel(null)
-  const current = evaluateSalary(home, annual, { country: home, annual }, rates)
+  const current = evaluateSalary(home, annual, { country: home, annual }, rates, settings)
   const { take, projected } = current
   const valid = annual > 0
   const unit = period === 1 ? 'year' : 'month'
-  const rows = selected.map((dest) => compare(home, annual, dest, rates))
-  const comparisons = offers.map((offer) => evaluateSalary(home, annual, offer, rates))
+  const rows = take > 0 ? selected.map((dest) => compare(home, annual, dest, rates, settings)) : []
+  const comparisons = offers.map((offer) => evaluateSalary(home, annual, offer, rates, settings))
   const places = [
     ...new Map(
       [home, ...offers.map((o) => o.country), ...selected].map((c) => [encodeCountry(c), c]),
     ).values(),
   ]
+  const hasUS = places.some((c) => c.model === 'USA')
+  // Offers with different manual rates can still share one location's deductions.
+  const settingsPlaces = [...new Map(places.map((c) => [c.id, c])).values()]
+  const adjusted = settingsPlaces.filter(
+    (c) => settings.byPlace[c.id]?.monthly || settings.byPlace[c.id]?.local,
+  )
+  const usProfile = hasUS && (settings.household !== 'single' || settings.retirement > 0)
+  const personal = adjusted.length > 0 || usProfile
+  const assumptions = hasUS
+    ? 'US · ' +
+      households[settings.household] +
+      (settings.retirement ? ' · ' + settings.retirement + '% 401(k)' : '')
+    : 'Single, no children'
   const allCurrencies = places.map((c) => c.currency)
   if (conversion) allCurrencies.push(conversion)
   const usesFx = allCurrencies.some((code) => code !== home.currency)
@@ -251,6 +270,7 @@ export function App({ url }: { url: URL }) {
   })
   for (const offer of offers) shared.append('offer', offer.annual + ',' + encodeCountry(offer.country))
   if (conversion) shared.set('convert', conversion)
+  writeSettings(shared, settings, settingsPlaces)
   link.hash = shared.toString()
   if (order) {
     const { key, dir } = order
@@ -363,10 +383,24 @@ export function App({ url }: { url: URL }) {
         r.dest.currency +
         (r.projected ? '*' : ''),
     ),
-    'Single, no children. Excludes cost of living. Tax basis: ' +
+    assumptions +
+      (hasUS
+        ? '. One US earner. Other automatic estimates assume a single employee without children.'
+        : ''),
+    ...adjusted.map((c) => {
+      const { local, monthly } = settings.byPlace[c.id]
+      return [
+        fullName(c),
+        local && local + '% additional local tax',
+        monthly && monthly + ' ' + c.currency + ' monthly after-tax deductions',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    }),
+    'Excludes cost of living. Tax basis: ' +
       places.map((c) => fullName(c) + ' (' + taxYear(c) + ')').join(', '),
     ...custom.map((c) => fullName(c) + ' uses a custom ' + c.customRate + '% effective tax rate.'),
-    places.some((c) => c.model === 'USA') && usTaxNote,
+    hasUS && usTaxNote,
     dates && 'Exchange rates ' + dates,
     (projected || comparisons.some((o) => o.projected) || rows.some((r) => r.projected)) &&
       'Includes projections outside the OECD salary range.',
@@ -399,7 +433,7 @@ export function App({ url }: { url: URL }) {
             <button
               aria-label="Share comparison"
               className="outline share"
-              disabled={!valid || offers.some((o) => !o.annual)}
+              disabled={!take || offers.some((o) => !o.annual)}
               onClick={() => setPanel('share')}
             >
               <Share2 />
@@ -437,6 +471,10 @@ export function App({ url }: { url: URL }) {
               {...{ home, annual, period, setAnnual, location }}
               pick={() => setPanel('home')}
             />
+            <button className="settings-open" onClick={() => setPanel('settings')}>
+              <SlidersHorizontal size={15} /> Tax settings{personal && ' · Adjusted'}
+            </button>
+            {usProfile && <p className="profile-note">{assumptions}</p>}
             {location.alternative && (
               <p className="location-note">
                 Your time zone suggests {location.alternative.name}.{' '}
@@ -479,13 +517,15 @@ export function App({ url }: { url: URL }) {
                 )}
               </div>
               <div className="basis">
-                <USDeductions row={current} period={period} />
+                <Deductions row={current} period={period} />
                 {home.model !== 'manual' && 'Tax year '}
                 {taxYear(home)}
                 {home.model === 'USA' &&
-                  (home.id.split('-').length === 3
-                    ? ' · Includes city tax'
-                    : ' · Excludes city and county taxes')}
+                  (settings.byPlace[home.id]?.local
+                    ? ' · Includes added local tax'
+                    : home.id.split('-').length === 3
+                      ? ' · Includes city tax'
+                      : ' · Excludes city and county taxes')}
               </div>
             </div>
           </div>
@@ -577,7 +617,7 @@ export function App({ url }: { url: URL }) {
                   <div>{sortButton('country', 'Location')}</div>
                   <div>{sortButton('gross', 'Gross salary needed')}</div>
 
-                  <div>{sortButton('tax', 'Effective tax')}</div>
+                  <div>{sortButton('tax', personal ? 'Deductions' : 'Effective tax')}</div>
                   <div>{sortButton('difference', 'vs. ' + shortName)}</div>
                   <div />
                 </div>
@@ -599,7 +639,7 @@ export function App({ url }: { url: URL }) {
                         <small>{shown.currency}</small>
                       </span>
                       <span className="tax">
-                        <span className="mobile-label">Tax </span>
+                        <span className="mobile-label">{personal ? 'Deducted ' : 'Tax '}</span>
                         {percent(rate)}
                       </span>
                       <span className="delta">
@@ -615,6 +655,8 @@ export function App({ url }: { url: URL }) {
               <div className="empty">
                 {!valid ? (
                   'Enter a positive gross salary to compare take-home pay.'
+                ) : !take ? (
+                  'Your deductions use all available pay. Reduce them in Tax settings to compare salaries.'
                 ) : (
                   <button className="help" onClick={add}>
                     <Plus />
@@ -644,7 +686,9 @@ export function App({ url }: { url: URL }) {
           {staleFx && <p className="warning">Some exchange rates are more than a week old.</p>}
           <footer>
             <button onClick={() => setPanel('help')}>
-              <Note>Single, no children · Tax sources</Note>
+              <Note>
+                {personal ? 'Assumptions and tax sources' : 'Single, no children · Tax sources'}
+              </Note>
             </button>
             {dates && (
               <span>
@@ -691,6 +735,17 @@ export function App({ url }: { url: URL }) {
           close={close}
           row={current}
           edit={() => setPanel('home')}
+        />
+      )}
+      {panel === 'settings' && (
+        <SettingsForm
+          settings={settings}
+          places={settingsPlaces}
+          apply={(value) => {
+            setSettings(value)
+            close()
+          }}
+          close={close}
         />
       )}
       {panel === 'help' && <Method close={close} />}

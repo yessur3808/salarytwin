@@ -1349,3 +1349,52 @@ a.brand {
     width: 34px;
   }
 }
+.settings-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin: 8px 0 -8px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--blue);
+}
+.settings-open:hover {
+  text-decoration: underline;
+}
+.profile-note {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 10px;
+}
+.extra-pay {
+  display: block;
+  color: var(--ink);
+}
+.settings .field {
+  height: 44px;
+  font-size: 16px;
+  text-overflow: ellipsis;
+}
+.settings h3 {
+  font-size: 16px;
+}
+.settings h3:not(:first-child) {
+  margin-top: 19px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.settings .label {
+  margin-top: 14px;
+}
+.settings .line {
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  padding-top: 12px;
+  padding-bottom: 10px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
+}

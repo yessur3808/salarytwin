@@ -1,3 +1,4 @@
+import { households } from './tax-settings.ts'
 import stateModel from './data/state-model.json' with { type: 'json' }
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, ChevronLeft, Check, Copy, ExternalLink, Info, Search, X } from 'lucide-react'
@@ -8,7 +9,6 @@ import {
   manualCountries,
   groups,
   locations,
-  regionalTaxes,
   localCountry,
   fullName,
   countryCode,
@@ -73,7 +73,7 @@ export function Modal({
   useEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
-    dialog.querySelector('input')?.focus()
+    dialog.querySelector<HTMLElement>('input, select')?.focus()
     return () => dialog.close()
   }, [])
   return (
@@ -409,8 +409,8 @@ export function Share({ url, summary, close }: { url: string; summary: string; c
     <Modal title="Share comparison" close={close}>
       <p>
         {offline
-          ? 'Copy a text summary to share. It includes all entered salaries and locations.'
-          : 'Anyone with this link can see all entered salaries and locations. Exchange rates may change when they open it.'}
+          ? 'Copy a text summary to share. It includes all entered salaries, locations and tax settings.'
+          : 'Anyone with this link can see all entered salaries, locations and tax settings. Exchange rates may change when they open it.'}
       </p>
       <textarea
         className="field url"
@@ -478,9 +478,10 @@ export function MethodContent() {
         travelling.
       </p>
       <p>
-        We use annual gross pay for a single resident employee with no children. Monthly pay is annual
-        pay divided by 12. The effective tax rate includes modeled employee contributions, net of
-        applicable cash benefits.
+        By default, we use annual gross pay for a single resident employee with no children. Monthly pay
+        is annual pay divided by 12. The deduction rate includes employee contributions and any personal
+        deductions you enter. Use Tax settings to subtract a fixed monthly amount after taxes from every
+        salary in a location. We cap that deduction at the available pay.
       </p>
       <h3>2. Convert your take-home pay</h3>
       <p>
@@ -521,20 +522,40 @@ export function MethodContent() {
       <p>Separate calculations apply to six countries and territories for 2026 or 2026/27.</p>
       <ul>
         <li>
-          <Source href={sources.USA!}>United States</Source> uses a single filer aged 35. We combine
-          federal tax with the standard deduction, Social Security, Medicare and{' '}
+          <Source href={sources.USA!}>United States</Source> uses one earner aged 35. We combine federal
+          tax with the standard deduction, Social Security, Medicare and{' '}
           <Source href="https://github.com/PolicyEngine/policyengine-us">
             PolicyEngine {stateModel['policyengine-us']}
           </Source>{' '}
-          state income and payroll estimates. State entries exclude local taxes. These city entries
-          include resident tax for people living and working there all year with equal monthly pay.{' '}
+          state income and payroll estimates. State entries exclude local taxes unless you enter an extra
+          rate on gross pay. These city entries include resident tax for people living and working there
+          all year with equal monthly pay.{' '}
           {Object.values(cities).map((c) => (
             <span key={c.name}>
               <Source href={c.source}>{c.name}</Source>{' '}
             </span>
           ))}{' '}
-          County taxes, refundable credits and itemized deductions are excluded. State curves extend the
-          last slope above $30 million.
+          Refundable credits and itemized deductions are excluded. State estimates interpolate between
+          wage samples and extend the last slope above $30 million.
+        </li>
+        <li>
+          US tax settings support single, joint and head of household returns. Joint profiles assume a
+          spouse aged 34 with no income. Qualifying children (ages 8 and 10) can reduce federal income
+          tax through the nonrefundable portion of the{' '}
+          <Source href="https://www.irs.gov/credits-deductions/individuals/child-tax-credit-and-credit-for-other-dependents">
+            child tax credit
+          </Source>
+          . We estimate annual liability, so actual withholding can differ. Other countries retain the
+          single-employee assumption.
+        </li>
+        <li>
+          A traditional{' '}
+          <Source href="https://www.irs.gov/retirement-plans/plan-participant-employee/401k-resource-guide-plan-participants-401k-plan-overview">
+            401(k)
+          </Source>{' '}
+          contribution reduces federal taxable wages, with a $24,500 annual limit. We estimate state and
+          city income tax on reduced wages except in Pennsylvania and Philadelphia. Payroll taxes use
+          full wages.
         </li>
         <li>
           <Source href={sources.CAN!}>Canada</Source> includes federal and provincial or territorial
@@ -601,7 +622,8 @@ export function Detail({
   const term = period === 1 ? 'year' : 'month'
   const local = (v: number) => money(dest, v / period)
   const diff = converted - gross
-  const parts = regionalTaxes(dest, required)
+  const { parts } = row
+  const us = parts && 'fica' in parts ? parts : null
   const jurisdiction = dest.id === 'US-DC' ? 'DC' : 'State'
   const city = dest.model === 'USA' ? cities[dest.id.slice(3)] : undefined
   return (
@@ -644,7 +666,7 @@ export function Detail({
           </>
         )}
         <div>
-          <dt>Taxes &amp; contributions ({percent(rate)})</dt>
+          <dt>Total deductions ({percent(rate)})</dt>
           <dd>{local(required - take)}</dd>
         </div>
         {parts && (
@@ -659,16 +681,28 @@ export function Detail({
               </dt>
               <dd>{local(parts.regional)}</dd>
             </div>
-            {city && 'city' in parts && (
+            {city && us && (
               <div>
                 <dt>Resident city tax</dt>
-                <dd>{local(Number(parts.city))}</dd>
+                <dd>{local(us.city)}</dd>
               </div>
             )}
-            {'fica' in parts && (
+            {us && us.local > 0 && (
+              <div>
+                <dt>Extra local tax</dt>
+                <dd>{local(us.local)}</dd>
+              </div>
+            )}
+            {us && us.contribution > 0 && (
+              <div>
+                <dt>Traditional 401(k)</dt>
+                <dd>{local(us.contribution)}</dd>
+              </div>
+            )}
+            {us && (
               <div>
                 <dt>Social Security &amp; Medicare</dt>
-                <dd>{local(Number(parts.fica))}</dd>
+                <dd>{local(us.fica)}</dd>
               </div>
             )}
             <div>
@@ -678,6 +712,18 @@ export function Detail({
               <dd>{local(parts.payroll)}</dd>
             </div>
           </>
+        )}
+        {!parts && row.monthly > 0 && (
+          <div>
+            <dt>Taxes and contributions</dt>
+            <dd>{local(Math.max(0, required - take - row.extra))}</dd>
+          </div>
+        )}
+        {row.monthly > 0 && (
+          <div>
+            <dt>After-tax deductions</dt>
+            <dd>{local(row.extra)}</dd>
+          </div>
         )}
         <div>
           <dt>Take-home per {term}</dt>
@@ -690,6 +736,15 @@ export function Detail({
           </div>
         )}
       </dl>
+      {us && (
+        <p>
+          {households[row.household]} · One earner · {money(dest, us.deduction)} annual standard
+          deduction.
+          {us.credit > 0 &&
+            ' Federal tax already includes a ' + money(dest, us.credit) + ' annual child tax credit.'}
+        </p>
+      )}
+      {row.extra < row.monthly * 12 - 0.001 && <p>After-tax deductions are capped at available pay.</p>}
       {dest.currency !== home.currency && (
         <p>
           1 {home.currency} = {Number(fx.toPrecision(6))} {dest.currency}
@@ -714,7 +769,7 @@ export function Detail({
           </>
         )}
       </p>
-      {dest.model === 'USA' && !city && (
+      {us && !city && !us.local && (
         <p>Excludes additional city and county taxes and refundable credits.</p>
       )}
       {dest.model !== 'manual' && regions[countryCode(dest)] && (

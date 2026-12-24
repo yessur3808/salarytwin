@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, ArrowUpDown, LocateFixed, Info, X } from 'lucide-react'
 import { Flag, Detail, Picker, RateForm } from './components.tsx'
-import { cities, coverage, usTaxes } from './regions.ts'
+import { cities, coverage } from './regions.ts'
 import {
   fullName,
   taxYear,
@@ -25,11 +25,26 @@ export function Place({ country }: { country: Country }) {
   )
 }
 
-export function USDeductions({ row, period }: { row: Result; period: number }) {
-  const { dest, required } = row
-  if (dest.model !== 'USA' || !required) return null
+export function Deductions({ row, period }: { row: Result; period: number }) {
+  const { dest, required, monthly, extra } = row
+  if (!required) return null
+  return (
+    <>
+      <USDeductions row={row} period={period} />
+      {monthly > 0 && (
+        <span className="extra-pay">
+          {money(dest, extra / period)} after-tax deductions
+          {extra < monthly * 12 && ' · Capped at available pay'}
+        </span>
+      )}
+    </>
+  )
+}
+
+function USDeductions({ row, period }: { row: Result; period: number }) {
+  const { dest, parts } = row
+  if (!parts || !('fica' in parts)) return null
   const code = dest.id.slice(3)
-  const parts = usTaxes(code, required)
   const amount = (annual: number) => money(dest, annual / period)
   return (
     <span className="us-deductions">
@@ -38,6 +53,8 @@ export function USDeductions({ row, period }: { row: Result; period: number }) {
         {code === 'DC' ? 'DC' : 'State'} {amount(parts.regional)}
       </span>
       {cities[code] && <span>City {amount(parts.city)}</span>}
+      {parts.local > 0 && <span>Local {amount(parts.local)}</span>}
+      {parts.contribution > 0 && <span>401(k) {amount(parts.contribution)}</span>}
       <span>Payroll {amount(parts.fica + parts.payroll)}</span>
     </span>
   )
@@ -219,7 +236,7 @@ export function Offer({
               </div>
             )}
             <span className="basis">
-              <USDeductions row={row} period={period} />
+              <Deductions row={row} period={period} />
               {currencyChanged && (
                 <>
                   {money(country, row.take / period)} {country.currency} net ·{' '}

@@ -39,7 +39,7 @@ export const pages = [
       'Federal income tax, Social Security and Medicare apply in both places. California adds state income tax and a disability insurance deduction. Texas has no state tax on wages. Open a result to see the federal, state and payroll amounts separately.',
     question: 'Does this include city or county income tax?',
     answer:
-      'Select New York City, Philadelphia, Detroit, Kansas City (Missouri) or St. Louis to include resident city tax. State entries exclude city and county taxes. For other localities, enter a total effective rate.',
+      'Select New York City, Philadelphia, Detroit, Kansas City (Missouri) or St. Louis to include resident city tax. For other cities or counties, select the state and use Tax settings to add a local percentage of gross wages.',
   },
   {
     slug: 'canada-salary-comparison-by-province/',
@@ -94,7 +94,7 @@ export function example(page: Page) {
       ' a year after tax and National Insurance. The calculator uses that net amount as your target in every destination.'
     )
   return (
-    'For example, ' +
+    'Using the default settings, ' +
     money(home, page.gross) +
     ' a year in ' +
     home.region +

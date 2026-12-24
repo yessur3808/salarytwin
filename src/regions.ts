@@ -1,3 +1,4 @@
+import { defaults, type TaxSettings } from './tax-settings.ts'
 import states from './data/us.json' with { type: 'json' }
 
 type Bands = [number, number][]
@@ -18,7 +19,6 @@ const federal: Bands = [
   [256225, 35],
   [640600, 37],
 ]
-const deduction = 16100
 type State = keyof typeof states
 
 // Piecewise linear 2026 PolicyEngine samples. Above the grid extend the final slope.
@@ -66,37 +66,146 @@ export const cities: Record<string, { name: string; bands: Bands; source: string
   },
 }
 
-export function usTaxes(state: string, pay: number) {
-  const data = states[state.slice(0, 2) as State]
-  const income = tax(pay - deduction, federal)
-  const fica = Math.min(pay, 184500) * 0.062 + pay * 0.0145 + Math.max(0, pay - 200000) * 0.009
-  const regional = interpolate(data.income, pay)
-  const payroll = interpolate(data.payroll, pay)
-  const city = tax(pay, cities[state]?.bands ?? [])
-  return { income, fica, regional, payroll, city, net: pay - income - fica - regional - payroll - city }
+const retirementLimit = 24500
+const schedules = {
+  single: { deduction: 16100, bands: federal, ny: [8000, 12000, 25000, 50000] },
+  joint: {
+    deduction: 32200,
+    bands: [
+      [0, 10],
+      [24800, 12],
+      [100800, 22],
+      [211400, 24],
+      [403550, 32],
+      [512450, 35],
+      [768700, 37],
+    ] as Bands,
+    ny: [16050, 21600, 45000, 90000],
+  },
+  head: {
+    deduction: 24150,
+    bands: [
+      [0, 10],
+      [17700, 12],
+      [67450, 22],
+      [105700, 24],
+      [201750, 32],
+      [256200, 35],
+      [640600, 37],
+    ] as Bands,
+    ny: [11200, 14400, 30000, 60000],
+  },
 }
 
-// Phase-outs can reduce take-home at a threshold. Invert the first crossing,
-// including every federal, state income and payroll breakpoint.
-const grids = new Map<string, number[][]>()
-export function usGross(state: string, target: number) {
-  let points = grids.get(state)
-  if (!points) {
-    const data = states[state.slice(0, 2) as State]
+function usModel(state: string, settings: TaxSettings) {
+  const { household, retirement } = settings
+  const joint = household.startsWith('joint')
+  const children = household === 'single' ? 0 : Number(household.slice(-1))
+  const { deduction, bands, ny } = schedules[joint ? 'joint' : children ? 'head' : 'single']
+  const data = states[state.slice(0, 2) as State]
+  const regionalRates = household === 'single' ? data.income : data[household]
+  const payrollRates = data.payroll
+  const localRate = settings.byPlace['US-' + state]?.local ?? 0
+  const medicareThreshold = joint ? 250000 : 200000
+  const phaseout = joint ? 400000 : 200000
+  const maxCredit = children * 2200
+  const pennsylvania = state.slice(0, 2) === 'PA'
+  let cityRates = cities[state]?.bands ?? []
+  if (state === 'NY-NYC') {
+    const [standard, ...thresholds] = ny
+    cityRates = cityRates.map(([, rate], i) => [
+      standard + 1000 * children + (thresholds[i - 1] ?? 0),
+      rate,
+    ])
+  }
+  if (state === 'MI-DET') cityRates = [[600 * (1 + Number(joint) + children), 2.4]]
+
+  function calculate(pay: number) {
+    const contribution = Math.min(retirementLimit, (pay * retirement) / 100)
+    const wages = pay - contribution
+    const beforeCredit = tax(wages - deduction, bands)
+    const steps = Math.ceil(Math.max(0, wages - phaseout - 1e-9) / 1000)
+    const credit = Math.min(beforeCredit, Math.max(0, maxCredit - steps * 50))
+    const income = beforeCredit - credit
+    const fica =
+      Math.min(pay, 184500) * 0.062 + pay * 0.0145 + Math.max(0, pay - medicareThreshold) * 0.009
+    const stateWages = pennsylvania ? pay : wages
+    const regional = interpolate(regionalRates, stateWages)
+    const payroll = interpolate(payrollRates, pay)
+    const city = tax(stateWages, cityRates)
+    const local = (pay * localRate) / 100
+    return {
+      income,
+      credit,
+      deduction,
+      contribution,
+      fica,
+      regional,
+      payroll,
+      city,
+      local,
+      net: wages - income - fica - regional - payroll - city - local,
+    }
+  }
+
+  // Convert taxable-wage thresholds back to gross wages. Payroll uses the full gross.
+  function grid() {
+    const gross = (wages: number) => Math.min(wages / (1 - retirement / 100), wages + retirementLimit)
+    const toStateGross = (wages: number) => (pennsylvania ? wages : gross(wages))
     const knots = [
       184500,
-      200000,
-      ...(cities[state]?.bands ?? []).map(([x]) => x),
-      ...federal.map(([x]) => x + deduction),
-      ...data.income.map(([x]) => x),
-      ...data.payroll.map(([x]) => x),
+      medicareThreshold,
+      ...bands.map(([x]) => gross(x + deduction)),
+      ...regionalRates.map(([x]) => toStateGross(x)),
+      ...cityRates.map(([x]) => toStateGross(x)),
+      ...payrollRates.map(([x]) => x),
     ]
-    points = [...new Set(knots)].sort((a, b) => a - b).map((x) => [usTaxes(state, x).net, x])
-    grids.set(state, points)
+    if (retirement) knots.push((retirementLimit * 100) / retirement)
+    if (maxCredit) {
+      // The nonrefundable credit can exhaust the first two brackets.
+      knots.push(
+        gross(
+          deduction +
+            Math.min(maxCredit, bands[1][0] * 0.1) / 0.1 +
+            Math.max(0, maxCredit - bands[1][0] * 0.1) / 0.12,
+        ),
+      )
+      for (let i = 0; i < maxCredit / 50; i++) {
+        const edge = gross(phaseout + i * 1000)
+        // Capture both sides of each $50 downward step in take-home.
+        knots.push(edge, edge + 1e-7)
+      }
+    }
+    return [...new Set(knots)].sort((a, b) => a - b).map((x) => [calculate(x).net, x])
   }
-  return interpolate(points, target)
+  return { calculate, grid }
 }
 
+// Only retain the most recent parameter combination per jurisdiction.
+const models = new Map<string, { key: string; model: ReturnType<typeof usModel>; grid?: number[][] }>()
+function modelFor(state: string, settings: TaxSettings) {
+  const key = [
+    settings.household,
+    settings.retirement,
+    settings.byPlace['US-' + state]?.local ?? 0,
+  ].join('/')
+  let cached = models.get(state)
+  if (!cached || cached.key !== key) {
+    cached = { key, model: usModel(state, settings) }
+    models.set(state, cached)
+  }
+  return cached
+}
+export function usTaxes(state: string, pay: number, settings = defaults) {
+  return modelFor(state, settings).model.calculate(pay)
+}
+
+// Find the first crossing even when a tax credit creates more than one solution.
+export function usGross(state: string, target: number, settings = defaults) {
+  const cached = modelFor(state, settings)
+  cached.grid ??= cached.model.grid()
+  return interpolate(cached.grid, target)
+}
 // 2026 annual rates and personal amounts, not the prorated second-half pay tables.
 const provinces: Record<string, [string, number, Bands]> = {
   AB: [

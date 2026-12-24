@@ -24,8 +24,8 @@ try {
   await page.addStyleTag({
     content: `
     header{border:none;background:transparent}
-    header .wrap{height:128px}
-    .intro{height:218px}
+    header .wrap{height:112px}
+    .intro{height:184px}
     .intro p{font-size:21px;max-width:565px}
     h1{font-size:48px}
     .world{width:45%}

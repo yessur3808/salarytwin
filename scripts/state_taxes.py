@@ -1,6 +1,7 @@
 """Rebuild state estimates with PolicyEngine-US in a Python 3.12 environment."""
 
 from importlib.metadata import version
+import gc
 import json
 from pathlib import Path
 import numpy as np
@@ -20,38 +21,62 @@ pay = np.r_[
     1000000:5000000:50000,
     5000000:30000001:250000,
 ]
-n = len(states) * len(pay)
-sim = Simulation(
-    situation={
-        "people": {"p": {"age": {year: 35}, "employment_income": {year: 0}}},
-        "households": {"h": {"members": ["p"], "state_code": {year: "CA"}}},
-        "axes": [
-            [
-                {
-                    "name": "employment_income",
-                    "period": year,
-                    "min": 0,
-                    "max": n - 1,
-                    "count": n,
-                }
-            ]
-        ],
+
+
+def sample_batch(status, children, batch):
+    n = len(batch) * len(pay)
+    codes = np.repeat(batch, len(pay))
+    ages = [35] + ([34] if status == "JOINT" else []) + [8, 10][:children]
+    people = {
+        f"p{i}": {"age": {year: age}, "employment_income": {year: 0}}
+        for i, age in enumerate(ages)
     }
-)
-codes = np.repeat(list(states), len(pay))
-sim.set_input("employment_income", year, np.tile(pay, len(states)))
-sim.set_input("state_code", year, codes)
-assert np.array_equal(sim.calculate("state_code", year).decode_to_str(), codes)
+    sim = Simulation(
+        situation={
+            "people": people,
+            "households": {"h": {"members": list(people), "state_code": {year: "CA"}}},
+            "axes": [
+                [
+                    {
+                        "name": "employment_income",
+                        "period": year,
+                        "min": 0,
+                        "max": n - 1,
+                        "count": n,
+                    }
+                ]
+            ],
+        }
+    )
+    wages = np.zeros((n, len(ages)))
+    wages[:, 0] = np.tile(pay, len(batch))
+    sim.set_input("employment_income", year, wages.ravel())
+    sim.set_input("state_code", year, codes)
+    # Wage-only scenarios exclude public assistance, including the Idaho PBF exemption.
+    sim.set_input("takes_up_tanf_if_eligible", year, np.zeros(n, dtype=bool))
+    assert np.array_equal(sim.calculate("state_code", year).decode_to_str(), codes)
+    assert np.all(sim.calculate("filing_status", year).decode_to_str() == status)
+    assert np.all(sim.calculate("tax_unit_dependents", year) == children)
+
+    def values(name):
+        result = np.array(sim.calculate(name, year), dtype=float).reshape(len(batch), -1)
+        assert np.isfinite(result).all()
+        return result
+
+    return (
+        values("state_income_tax_before_refundable_credits"),
+        values("employee_state_payroll_tax"),
+    )
 
 
-def values(name):
-    result = np.array(sim.calculate(name, year), dtype=float).reshape(len(states), -1)
-    assert np.isfinite(result).all()
-    return result
-
-
-income = values("state_income_tax_before_refundable_credits")
-payroll = values("employee_state_payroll_tax")
+def simulate(status, children):
+    # Limit the number of people in each vectorized run to fit hosted CI runners.
+    size = len(states) // (1 + int(status == "JOINT") + children)
+    batches = []
+    for start in range(0, len(states), size):
+        batches.append(sample_batch(status, children, list(states)[start : start + size]))
+        gc.collect()
+    return tuple(np.concatenate(parts) for parts in zip(*batches))
 
 
 # Omit intermediate observations if interpolating reproduces them to within 25 cents.
@@ -68,24 +93,27 @@ def compress(y):
     return sample(0, len(pay) - 1) + [[int(pay[-1]), round(float(y[-1]), 2)]]
 
 
-output = {}
-for i, (code, name) in enumerate(states.items()):
-    a, b = income[i], payroll[i]
-    print(
-        code,
-        name,
-        round(a[200], 2),
-        round(b[200], 2),
-        round(a.min(), 2),
-        round(b.min(), 2),
-        round(np.max(np.diff(a + b) / np.diff(pay)), 2),
-    )
-    output[code] = dict(name=name, income=compress(a), payroll=compress(b))
+income, payroll = simulate("SINGLE", 0)
+output = {
+    code: dict(name=name, income=compress(income[i]), payroll=compress(payroll[i]))
+    for i, (code, name) in enumerate(states.items())
+}
+# Each household has a single wage earner. Payroll uses that employee's full wages.
+for status, prefix in [("JOINT", "joint"), ("HEAD_OF_HOUSEHOLD", "head")]:
+    for children in range(0 if prefix == "joint" else 1, 3):
+        key = prefix + str(children)
+        print("Sampling", key, flush=True)
+        taxes, contributions = simulate(status, children)
+        assert np.allclose(contributions, payroll, atol=0.01)
+        for i, code in enumerate(states):
+            output[code][key] = compress(taxes[i])
+
 # Compare all sampled incomes before publishing new model results.
 assert output.keys() == previous.keys()
 for code, data in output.items():
     assert data["name"] == previous[code]["name"]
-    for field in ("income", "payroll"):
+    assert data.keys() == previous[code].keys()
+    for field in data.keys() - {"name"}:
         old = np.interp(pay, *zip(*previous[code][field]))
         new = np.interp(pay, *zip(*data[field]))
         assert new[0] == 0 and new.min() >= 0, (code, field)
