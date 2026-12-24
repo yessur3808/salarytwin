@@ -1,0 +1,644 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronRight, ChevronLeft, Check, Copy, ExternalLink, Info, Search, X } from 'lucide-react'
+import { regions, regionLabels, coverage } from './regions.ts'
+import {
+  manualCountries,
+  groups,
+  locations,
+  regionalTaxes,
+  localCountry,
+  fullName,
+  countryCode,
+  type Country,
+  type Result,
+} from './finance.ts'
+import { money, percent } from './format.ts'
+
+import mapUrl from './assets/world.svg?inline'
+const flags = import.meta.glob<string>('./assets/flags/*.svg', {
+  eager: true,
+  query: '?inline',
+  import: 'default',
+})
+
+export function Flag({ country }: { country: Country }) {
+  return <img alt="" className="flag" src={flags['./assets/flags/' + countryCode(country) + '.svg']} />
+}
+
+export function World() {
+  return (
+    <svg className="world" aria-hidden="true" viewBox="0 0 520 212" fill="none">
+      <image href={mapUrl} width="520" height="212" />
+      <g stroke="#739ffd" strokeWidth="1.45" strokeDasharray="4 4" strokeLinecap="round">
+        <path d="M120 65Q174 -11 258 46Q335 -15 406 109Q460 88 476 156" />
+        <path d="M120 65Q100 131 181 140Q210 73 258 46" />
+      </g>
+      {[
+        [120, 65],
+        [258, 46],
+        [406, 109],
+        [181, 140],
+        [476, 156],
+      ].map(([x, y]) => (
+        <g key={x} transform={`translate(${x} ${y})`}>
+          <circle r="11" fill="#3777ff" opacity=".13" />
+          <circle r="6" fill="#356cf7" stroke="white" strokeWidth="2" />
+        </g>
+      ))}
+      <path
+        transform="translate(344 40) rotate(31) scale(.94)"
+        d="M15 0Q15 -2.4 10 -2.5L4 -2.5L-4 -13L-7 -13L-3 -2.4L-10 -1.9L-14 -6L-16 -6L-14 0L-16 6L-14 6L-10 1.9L-3 2.4L-7 13L-4 13L4 2.5L10 2.5Q15 2.4 15 0Z"
+        fill="#3469f6"
+        stroke="#f8faff"
+        strokeWidth="3.5"
+        paintOrder="stroke"
+      />
+    </svg>
+  )
+}
+
+export function Ring({ value }: { value: number }) {
+  return (
+    <div className="ring">
+      <svg aria-hidden="true" viewBox="0 0 120 120" fill="none" strokeWidth="11">
+        <circle cx="60" cy="60" r="53" stroke="#d4e2ff" />
+        <circle
+          cx="60"
+          cy="60"
+          r="53"
+          transform="rotate(-90 60 60)"
+          pathLength="100"
+          stroke="#3266f5"
+          strokeDasharray={value + ' 100'}
+          strokeLinecap={value ? 'round' : 'butt'}
+        />
+      </svg>
+      <strong>{value ? percent(value) : '—'}</strong>
+      <span>kept</span>
+    </div>
+  )
+}
+
+export function Modal({
+  title,
+  close,
+  children,
+}: {
+  title: ReactNode
+  close: () => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    dialog.querySelector('input')?.focus()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog
+      aria-labelledby="dialog-title"
+      ref={ref}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close()
+      }}
+    >
+      <div className="dialog-body">
+        <div className="line dialog-heading">
+          <h2 id="dialog-title">{title}</h2>
+          <button className="icon-button" onClick={close} aria-label="Close">
+            <X size={21} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+const aliases: Record<string, string> = {
+  GB: 'UK Britain England Wales Northern Ireland',
+  US: 'USA America',
+  AE: 'UAE Dubai',
+  TR: 'Turkey',
+  NL: 'Holland',
+}
+export function RateForm({
+  country,
+  choose,
+  close,
+}: {
+  country: Country
+  choose: (c: Country) => void
+  close: () => void
+}) {
+  const [rate, setRate] = useState(country.customRate?.toString() ?? '')
+  const valid = /^\d{1,2}(\.\d{1,2})?$/.test(rate)
+  return (
+    <Modal
+      title={
+        <>
+          <Flag country={country} />
+          {fullName(country)}
+        </>
+      }
+      close={close}
+    >
+      <p>
+        Enter the total percentage of gross pay you expect to lose to income tax and employee
+        contributions.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (valid) choose({ ...country, customRate: Number(rate) })
+        }}
+      >
+        <label>
+          <span className="label">Effective tax rate</span>
+          <span className="field">
+            <input
+              inputMode="decimal"
+              value={rate}
+              placeholder="e.g. 25"
+              onChange={(e) => setRate(e.target.value.replace(',', '.'))}
+            />
+            %
+          </span>
+        </label>
+        <p>
+          For example, if you keep 75% of your pay, enter 25. This rate stays fixed as the salary
+          changes.
+        </p>
+        <button className="primary wide" disabled={!valid}>
+          Use this rate
+        </button>
+      </form>
+    </Modal>
+  )
+}
+
+const normalized = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+export function Picker({
+  home,
+  selected,
+  adding,
+  choose,
+  close,
+  initial,
+  addAll,
+}: {
+  home: Country
+  selected: Country[]
+  adding: boolean
+  choose: (c: Country) => void
+  close: () => void
+  initial?: Country
+  addAll?: (places: Country[]) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [manual, setManual] = useState<Country | null>(null)
+  const [group, setGroup] = useState<Country | undefined>(
+    initial && groups.find((c) => c.id === countryCode(initial)),
+  )
+  const [custom, setCustom] = useState(false)
+  const [place, setPlace] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  const available = (c: Country) => !adding || (c.id !== home.id && !selected.some((s) => s.id === c.id))
+  const enter = (c?: Country) => {
+    setGroup(c)
+    setCustom(false)
+    setQuery('')
+    search.current?.focus()
+  }
+  if (manual) return <RateForm country={manual} choose={choose} close={close} />
+  function pick(c: Country) {
+    if (!group && (regions[c.id] || coverage[c.id])) return enter(c)
+    if (c.model !== 'manual') choose(c)
+    else setManual([home, ...selected].find((item) => item.id === c.id) ?? c)
+  }
+  const term = normalized(query.trim())
+  const matches = (c: Country) =>
+    [c.name, c.currency, c.id, c.model, c.region || '', aliases[c.id] || ''].some((v) =>
+      normalized(v).includes(term),
+    )
+  const grouped = group && regions[group.id]
+  const options = group
+    ? locations.filter((c) => countryCode(c) === group.id)
+    : [...groups, ...manualCountries]
+  const shown = options.filter(
+    (c) => ((!group && (regions[c.id] || coverage[c.id])) || available(c)) && matches(c),
+  )
+  const direct =
+    term && !group
+      ? locations.filter(
+          (c) =>
+            regions[countryCode(c)] &&
+            available(c) &&
+            (normalized(c.region!).includes(term) ||
+              c.id.toLowerCase() === term ||
+              c.id.slice(3).toLowerCase() === term),
+        )
+      : []
+  const title = group ? group.name : adding ? 'Add a location' : 'Choose your location'
+  const local = group && place.trim() ? localCountry(group, place.trim()) : null
+  function list(label: string, items: Country[]) {
+    if (!items.length) return null
+    return (
+      <div>
+        <h3>{label}</h3>
+        {items.map((c) => {
+          const nested = !group && (regions[c.id] || coverage[c.id])
+          return (
+            <button className="choice" key={c.id} onClick={() => pick(c)}>
+              <Flag country={c} />
+              <span>{group ? c.region : nested ? c.name : fullName(c)}</span>
+              {!nested && home.id === c.id && <Check size={17} />}
+              <small>
+                {nested ? regionLabels[c.id] || 'Local rates' : grouped ? c.id.slice(3) : c.currency}
+              </small>
+              {nested && <ChevronRight size={16} />}
+            </button>
+          )
+        })}
+      </div>
+    )
+  }
+  return (
+    <Modal title={title} close={close}>
+      {group && (
+        <button className="back" onClick={() => enter()}>
+          <ChevronLeft size={16} />
+          All countries
+        </button>
+      )}
+      {group && !grouped ? (
+        <>
+          <p>
+            Local taxes can vary. Use the published example or enter the total effective rate for a
+            specific location.
+          </p>
+          {available(group) && <div className="choices">{list('Automatic estimate', [group])}</div>}
+          {custom ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (local && available(local)) pick(local)
+              }}
+            >
+              <label>
+                <span className="label">City or region</span>
+                <input
+                  autoFocus
+                  className="field"
+                  maxLength={40}
+                  value={place}
+                  onChange={(e) => setPlace(e.target.value)}
+                />
+              </label>
+              {local && !available(local) && <p>This location is already included.</p>}
+              <button disabled={!local || !available(local)} className="primary wide">
+                Continue to tax rate
+              </button>
+            </form>
+          ) : (
+            <button className="outline wide" onClick={() => setCustom(true)}>
+              Enter a local rate
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <label className="search field">
+            <Search size={18} />
+            <input
+              ref={search}
+              type="search"
+              aria-label="Search locations"
+              placeholder={group ? 'Search ' + group.name : 'Search country, state, region or currency'}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                const first = shown.find((c) => c.id.toLowerCase() === term) ?? direct[0] ?? shown[0]
+                if (e.key === 'Enter' && first) pick(first)
+              }}
+            />
+          </label>
+          {grouped && addAll && !term && shown.length > 1 && (
+            <button className="bulk" onClick={() => addAll(shown)}>
+              Add all {shown.length} remaining{' '}
+              {group.id === 'US'
+                ? 'US locations'
+                : group.id === 'CA'
+                  ? 'Canadian locations'
+                  : 'UK nations'}
+            </button>
+          )}
+          <div className="choices" key={group?.id}>
+            {list('Matching regions', direct)}
+            {list(
+              group ? regionLabels[group.id] : 'Automatic tax estimate',
+              shown.filter((c) => c.model !== 'manual'),
+            )}
+            {list(
+              'Enter your own tax rate',
+              shown.filter((c) => c.model === 'manual'),
+            )}
+            {!shown.length && !direct.length && (
+              <p className="no-results">
+                No matching locations. Try another name
+                {adding ? ' or check your existing selections' : ''}.
+              </p>
+            )}
+          </div>
+        </>
+      )}
+    </Modal>
+  )
+}
+
+export function Share({ url, summary, close }: { url: string; summary: string; close: () => void }) {
+  const offline = location.protocol === 'file:' || location.protocol === 'about:'
+  const content = offline ? summary : url
+  const field = useRef<HTMLTextAreaElement>(null)
+  const [status, setStatus] = useState('')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(content)
+      setStatus('Copied')
+    } catch {
+      field.current?.select()
+      setStatus('Select and copy the text above.')
+    }
+  }
+  return (
+    <Modal title="Share comparison" close={close}>
+      <p>
+        {offline
+          ? 'Copy a text summary to share. It includes your gross salary.'
+          : 'Anyone with this link can see your gross salary and selected countries. Exchange rates may change when they open it.'}
+      </p>
+      <textarea
+        className="field url"
+        rows={offline ? 8 : 2}
+        aria-label={offline ? 'Comparison summary' : 'Comparison link'}
+        ref={field}
+        readOnly
+        value={content}
+        onFocus={(e) => e.target.select()}
+      />
+      <button className="primary wide" onClick={copy}>
+        {status === 'Copied' ? (
+          <>
+            <Check />
+            Copied
+          </>
+        ) : (
+          <>
+            <Copy />
+            {offline ? 'Copy summary' : 'Copy link'}
+          </>
+        )}
+      </button>
+      {status && status !== 'Copied' && <p role="status">{status}</p>}
+    </Modal>
+  )
+}
+
+function Source({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+      <ExternalLink size={12} />
+    </a>
+  )
+}
+export function Method({ close }: { close: () => void }) {
+  return (
+    <Modal title="How it works" close={close}>
+      <MethodContent />
+    </Modal>
+  )
+}
+export function MethodContent() {
+  return (
+    <div className="method">
+      <h3>1. Estimate what you keep</h3>
+      <p>
+        We use annual gross pay for a single resident employee with no children. Monthly pay is annual
+        pay divided by 12. The effective tax rate includes modeled employee contributions, net of
+        applicable cash benefits.
+      </p>
+      <h3>2. Convert your take-home pay</h3>
+      <p>
+        We use <Source href="https://frankfurter.dev/">Frankfurter reference rates</Source> via the euro.
+        The aim is equal cash after tax. Rent, living costs, bank fees and exchange spreads are excluded.
+      </p>
+      <h3>3. Find the matching gross salary</h3>
+      <p>
+        We find the lowest gross pay that reaches the converted amount. The percentage difference
+        compares gross salaries in your starting currency. A negative value means you would need to earn
+        less.
+      </p>
+      <h3>Data and limitations</h3>
+      <p>
+        For 35 countries we interpolate the 2025{' '}
+        <Source href="https://data-explorer.oecd.org/vis?df[ag]=OECD.CTP.TPS&df[id]=DSD_TAX_WAGES_DECOMP%40DF_TW_DECOMP&df[ds]=dsDisseminateFinalDMZ">
+          OECD Taxing Wages data
+        </Source>{' '}
+        from{' '}
+        <Source href="https://db.nomics.world/OECD/DSD_TAX_WAGES_DECOMP@DF_TW_DECOMP">DBnomics</Source>.
+        Regional assumptions follow each OECD example.
+      </p>
+      <p>
+        Below 50% of the national average wage we hold the first effective rate constant. Above 250% we
+        extend the last 10 percentage points’ trend. These projections are less reliable and marked with
+        an asterisk.
+      </p>
+      <p>Separate calculations apply to six countries and territories for 2025 earnings.</p>
+      <ul>
+        <li>
+          <Source href="https://www.policyengine.org/us/research/state-income-tax-2025-update">
+            United States
+          </Source>{' '}
+          uses a single filer aged 35. We combine federal tax with the standard deduction, Social
+          Security, Medicare and interpolated state income and payroll taxes. City and county taxes,
+          refundable credits and itemized deductions are excluded. State curves extend the last slope
+          above $30 million.
+        </li>
+        <li>
+          <Source href="https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/last-year.html">
+            Canada
+          </Source>{' '}
+          includes federal and provincial or territorial brackets, basic credits, pension and employment
+          insurance deductions. Québec has separate rules. Some lower-income and personal credits are
+          excluded.
+        </li>
+        <li>
+          <Source href="https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2025-to-2026">
+            United Kingdom
+          </Source>{' '}
+          uses 2025/26 income tax and employee National Insurance, with separate{' '}
+          <Source href="https://www.gov.uk/scottish-income-tax/2025-to-2026-tax-year">
+            Scottish bands
+          </Source>{' '}
+          for Scotland.
+        </li>
+        <li>
+          <Source href="https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-residency-and-tax-rates/individual-income-tax-rates">
+            Singapore
+          </Source>{' '}
+          assumes a foreign tax resident under 55 with S$1,000 earned income relief and no CPF.
+        </li>
+        <li>
+          <Source href="https://www.ird.gov.hk/eng/pdf/pam61e.pdf">Hong Kong</Source> includes the basic
+          allowance, annual tax reduction and regular{' '}
+          <Source href="https://www.mpfa.org.hk/en/mpf-system/mandatory-contributions/employees">
+            MPF contributions
+          </Source>{' '}
+          for 2025/26.
+        </li>
+        <li>
+          <Source href="https://u.ae/en/information-and-services/finance-and-investment/taxation/other-taxes">
+            United Arab Emirates
+          </Source>{' '}
+          assumes a non-GCC expatriate with no salary tax or pension deductions.
+        </li>
+      </ul>
+      <p>
+        Where local rates vary, we label the reference city, standard rate or average used. Choose “Enter
+        a local rate” to replace the entire estimate with your own effective rate. For other countries,
+        you provide an effective tax rate. We apply this fixed percentage to gross pay. These are
+        planning estimates. Your actual pay may vary with regional taxes, residency, insurance, pensions
+        and personal deductions. Your salary is calculated in this browser.
+      </p>
+    </div>
+  )
+}
+
+export function Detail({
+  row,
+  home,
+  gross,
+  period,
+  remove,
+  edit,
+  close,
+}: {
+  row: Result
+  home: Country
+  gross: number
+  period: number
+  remove: () => void
+  edit: () => void
+  close: () => void
+}) {
+  const { dest, required, converted, take, rate, fx } = row
+  const term = period === 1 ? 'year' : 'month'
+  const local = (v: number) => money(dest, v / period)
+  const diff = converted - gross
+  const parts = regionalTaxes(dest, required)
+  return (
+    <Modal
+      title={
+        <>
+          <Flag country={dest} />
+          {fullName(dest)}
+        </>
+      }
+      close={close}
+    >
+      <p>To match your take-home pay in {fullName(home)}, you’d need to earn</p>
+      <div className="big">
+        {local(required)}{' '}
+        <span>
+          {dest.currency} / {term}
+        </span>
+      </div>
+      <dl>
+        <div>
+          <dt>Gross in {home.currency}</dt>
+          <dd>{money(home, converted / period)}</dd>
+        </div>
+        <div>
+          <dt>Gross difference</dt>
+          <dd>
+            {diff < -0.005 ? '−' : diff > 0.005 ? '+' : ''}
+            {money(home, Math.abs(diff) / period)}
+          </dd>
+        </div>
+        <div>
+          <dt>Taxes &amp; contributions ({percent(rate)})</dt>
+          <dd>{local(required - take)}</dd>
+        </div>
+        {parts && (
+          <>
+            <div>
+              <dt>Federal income tax</dt>
+              <dd>{local(parts.income)}</dd>
+            </div>
+            <div>
+              <dt>
+                {dest.model === 'USA' ? 'State or DC income tax' : 'Provincial or territorial tax'}
+              </dt>
+              <dd>{local(parts.regional)}</dd>
+            </div>
+            {'fica' in parts && (
+              <div>
+                <dt>Social Security &amp; Medicare</dt>
+                <dd>{local(Number(parts.fica))}</dd>
+              </div>
+            )}
+            <div>
+              <dt>{dest.model === 'USA' ? 'State payroll deductions' : 'Payroll deductions'}</dt>
+              <dd>{local(parts.payroll)}</dd>
+            </div>
+          </>
+        )}
+        <div>
+          <dt>Take-home per {term}</dt>
+          <dd>{local(take)}</dd>
+        </div>
+        <div>
+          <dt>Take-home in {home.currency}</dt>
+          <dd>{money(home, take / fx / period)}</dd>
+        </div>
+      </dl>
+      {dest.currency !== home.currency && (
+        <p>
+          1 {home.currency} = {Number(fx.toPrecision(6))} {dest.currency}
+        </p>
+      )}
+      {row.projected && (
+        <p>* This salary is outside the OECD wage range. The projected figure is less reliable.</p>
+      )}
+      {dest.model === 'USA' && (
+        <p>Statewide estimate. Local income taxes and refundable credits are excluded.</p>
+      )}
+      {regions[countryCode(dest)] && (
+        <button className="primary wide" onClick={edit}>
+          Change {dest.model === 'USA' ? 'state or DC' : regionLabels[countryCode(dest)].toLowerCase()}
+        </button>
+      )}
+      {dest.model === 'manual' && (
+        <button className="primary wide" onClick={edit}>
+          Edit your {percent(rate)} tax rate
+        </button>
+      )}
+      <button className="outline wide" onClick={remove}>
+        <X />
+        Remove from comparison
+      </button>
+    </Modal>
+  )
+}
+
+export function Note({ children }: { children: ReactNode }) {
+  return (
+    <span className="note">
+      <Info size={15} />
+      {children}
+    </span>
+  )
+}

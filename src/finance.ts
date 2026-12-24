@@ -1,0 +1,296 @@
+import { coverage, regions, tax, usTaxes, usGross, canadaTaxes } from './regions.ts'
+import other from './data/manual.json' with { type: 'json' }
+import tables from './data/oecd.json' with { type: 'json' }
+import snapshot from './data/rates.json' with { type: 'json' }
+
+type Model = keyof typeof tables | 'SGP' | 'ARE' | 'HKG' | 'manual'
+type Currency = keyof typeof snapshot | 'EUR'
+export type Country = {
+  id: string
+  model: Model
+  name: string
+  currency: Currency
+  symbol: string
+  region?: string
+  customRate?: number
+}
+const entries: [string, Model, string, Currency, string][] = [
+  ['AU', 'AUS', 'Australia', 'AUD', '$'],
+  ['AT', 'AUT', 'Austria', 'EUR', '€'],
+  ['BE', 'BEL', 'Belgium', 'EUR', '€'],
+  ['CA', 'CAN', 'Canada', 'CAD', '$'],
+  ['CL', 'CHL', 'Chile', 'CLP', '$'],
+  ['CO', 'COL', 'Colombia', 'COP', '$'],
+  ['CR', 'CRI', 'Costa Rica', 'CRC', '₡'],
+  ['CZ', 'CZE', 'Czechia', 'CZK', 'Kč'],
+  ['DK', 'DNK', 'Denmark', 'DKK', 'kr'],
+  ['EE', 'EST', 'Estonia', 'EUR', '€'],
+  ['FI', 'FIN', 'Finland', 'EUR', '€'],
+  ['FR', 'FRA', 'France', 'EUR', '€'],
+  ['DE', 'DEU', 'Germany', 'EUR', '€'],
+  ['GR', 'GRC', 'Greece', 'EUR', '€'],
+  ['HK', 'HKG', 'Hong Kong', 'HKD', '$'],
+  ['HU', 'HUN', 'Hungary', 'HUF', 'Ft'],
+  ['IS', 'ISL', 'Iceland', 'ISK', 'kr'],
+  ['IE', 'IRL', 'Ireland', 'EUR', '€'],
+  ['IL', 'ISR', 'Israel', 'ILS', '₪'],
+  ['IT', 'ITA', 'Italy', 'EUR', '€'],
+  ['JP', 'JPN', 'Japan', 'JPY', '¥'],
+  ['LV', 'LVA', 'Latvia', 'EUR', '€'],
+  ['LT', 'LTU', 'Lithuania', 'EUR', '€'],
+  ['LU', 'LUX', 'Luxembourg', 'EUR', '€'],
+  ['MX', 'MEX', 'Mexico', 'MXN', '$'],
+  ['NL', 'NLD', 'Netherlands', 'EUR', '€'],
+  ['NZ', 'NZL', 'New Zealand', 'NZD', '$'],
+  ['NO', 'NOR', 'Norway', 'NOK', 'kr'],
+  ['PL', 'POL', 'Poland', 'PLN', 'zł'],
+  ['PT', 'PRT', 'Portugal', 'EUR', '€'],
+  ['SG', 'SGP', 'Singapore', 'SGD', '$'],
+  ['SK', 'SVK', 'Slovakia', 'EUR', '€'],
+  ['SI', 'SVN', 'Slovenia', 'EUR', '€'],
+  ['KR', 'KOR', 'South Korea', 'KRW', '₩'],
+  ['ES', 'ESP', 'Spain', 'EUR', '€'],
+  ['SE', 'SWE', 'Sweden', 'SEK', 'kr'],
+  ['CH', 'CHE', 'Switzerland', 'CHF', 'Fr'],
+  ['TR', 'TUR', 'Türkiye', 'TRY', '₺'],
+  ['AE', 'ARE', 'United Arab Emirates', 'AED', 'AED'],
+  ['GB', 'GBR', 'United Kingdom', 'GBP', '£'],
+  ['US', 'USA', 'United States', 'USD', '$'],
+]
+export const groups: Country[] = entries.map(([id, model, name, currency, symbol]) => ({
+  id,
+  model,
+  name,
+  currency,
+  symbol,
+  region: coverage[id],
+}))
+// Regional IDs are distinct throughout selection, sorting and sharing.
+export const locations = groups.flatMap((c) =>
+  regions[c.id]
+    ? Object.entries(regions[c.id]).map(([code, region]) => ({ ...c, id: c.id + '-' + code, region }))
+    : [c],
+)
+export const byId = new Map(locations.map((c) => [c.id, c]))
+// Older links carried a country alone. Display the example jurisdiction explicitly.
+for (const [id, code] of Object.entries({ US: 'US-CA', GB: 'GB-ENG', CA: 'CA-ON' }))
+  byId.set(id, byId.get(code)!)
+export const countries = groups.map((c) => byId.get(c.id)!)
+export function fullName(c: Country) {
+  if (coverage[c.id]) return c.name + ' (' + c.region + ')'
+  return c.region ? c.region + ', ' + c.name : c.name
+}
+export function countryCode(c: Country) {
+  return c.id.slice(0, 2)
+}
+export function regionalTaxes(c: Country, gross: number) {
+  if (c.model === 'USA') return usTaxes(c.id.slice(3), gross)
+  if (c.model === 'CAN') return canadaTaxes(c.id.slice(3), gross)
+  return null
+}
+const names = new Intl.DisplayNames(['en'], { type: 'region' })
+export const manualCountries: Country[] = Object.entries(other)
+  .map(([id, currency]) => {
+    const symbol = new Intl.NumberFormat('en', {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'narrowSymbol',
+    })
+      .formatToParts(1)
+      .find((p) => p.type === 'currency')!.value
+    return { id, model: 'manual' as const, name: names.of(id)!, currency: currency as Currency, symbol }
+  })
+  .sort((a, b) => a.name.localeCompare(b.name))
+
+export function localCountry(base: Country, name: string): Country {
+  return {
+    ...base,
+    model: 'manual',
+    id: countryCode(base) + '~' + encodeURIComponent(name.toLowerCase()),
+    region: name,
+  }
+}
+export function encodeCountry(c: Country) {
+  if (c.customRate === undefined) return c.id
+  const code = c.region ? countryCode(c) + '~' + encodeURIComponent(c.region) : c.id
+  return code + ':' + c.customRate
+}
+export function decodeCountry(code: string) {
+  if (byId.has(code)) return byId.get(code)
+  const [id, value] = code.split(':')
+  let c = manualCountries.find((m) => m.id === id)
+  const [parent, ...pieces] = id.split('~')
+  const place = pieces.join('~')
+  const base = byId.get(parent)
+  if (base && coverage[parent] && place) {
+    try {
+      const label = decodeURIComponent(place).trim()
+      if (!label || label.length > 40) return
+      c = localCountry(base, label)
+    } catch {
+      return
+    }
+  }
+  if (!c || !value || !Number.isFinite(+value) || +value < 0 || +value >= 100) return
+  return { ...c, customRate: +value }
+}
+
+export const currencies = Object.keys(snapshot) as (keyof typeof snapshot)[]
+export const fallback = snapshot
+export type Rates = typeof snapshot
+export function exchange(from: Country, to: Country, rates: Rates) {
+  const rate = (c: Currency) => (c === 'EUR' ? 1 : rates[c].rate)
+  return rate(to.currency) / rate(from.currency)
+}
+
+function uk(g: number, scottish: boolean) {
+  const allowance = Math.max(0, 12570 - Math.max(0, g - 100000) / 2)
+  return (
+    g -
+    tax(
+      g - allowance,
+      scottish
+        ? [
+            [0, 19],
+            [2827, 20],
+            [14921, 21],
+            [31092, 42],
+            [62430, 45],
+            [125140, 48],
+          ]
+        : [
+            [0, 20],
+            [37700, 40],
+            [125140, 45],
+          ],
+    ) -
+    tax(g, [
+      [12570, 8],
+      [50270, 2],
+    ])
+  )
+}
+function singapore(g: number) {
+  return (
+    g -
+    tax(g - 1000, [
+      [20000, 2],
+      [30000, 3.5],
+      [40000, 7],
+      [80000, 11.5],
+      [120000, 15],
+      [160000, 18],
+      [200000, 19],
+      [240000, 19.5],
+      [280000, 20],
+      [320000, 22],
+      [500000, 23],
+      [1000000, 24],
+    ])
+  )
+}
+function hongKong(g: number) {
+  const mpf = g < 85200 ? 0 : Math.min(g * 0.05, 18000)
+  const earnings = g - mpf
+  const progressive = tax(earnings - 132000, [
+    [0, 2],
+    [50000, 6],
+    [100000, 10],
+    [150000, 14],
+    [200000, 17],
+  ])
+  const standard = tax(earnings, [
+    [0, 15],
+    [5000000, 16],
+  ])
+  return earnings - Math.max(0, Math.min(progressive, standard) - 3000)
+}
+
+function table(c: Country) {
+  const key = c.model
+  if (
+    key === 'USA' ||
+    key === 'CAN' ||
+    key === 'manual' ||
+    key === 'GBR' ||
+    key === 'ARE' ||
+    key === 'SGP' ||
+    key === 'HKG'
+  )
+    return null
+  return tables[key]
+}
+
+export function outside(c: Country, gross: number) {
+  const t = table(c)
+  return !!t && (gross < t.wage * 0.5 - 0.01 || gross > t.wage * 2.5 + 0.01)
+}
+
+// Net at 50–250% of the national average wage, spaced one percentage point apart.
+// Beyond the upper endpoint use the slope over the final ten intervals.
+export function net(c: Country, g: number): number {
+  if (g <= 0) return 0
+  switch (c.model) {
+    case 'manual':
+      if (c.customRate === undefined) throw new Error('Enter an effective tax rate for ' + c.name)
+      return g * (1 - c.customRate / 100)
+    case 'GBR':
+      return uk(g, c.id === 'GB-SCT')
+    case 'CAN':
+    case 'USA':
+      return regionalTaxes(c, g)!.net
+    case 'SGP':
+      return singapore(g)
+    case 'ARE':
+      return g
+    case 'HKG':
+      return hongKong(g)
+  }
+  const { wage, net: a } = tables[c.model]
+  const i = (g / wage) * 100 - 50
+  if (i <= 0) return (g * a[0]) / (wage * 0.5)
+  if (i >= 200) return a[200] + ((i - 200) * (a[200] - a[190])) / 10
+  const j = Math.floor(i)
+  return a[j] + (i - j) * (a[j + 1] - a[j])
+}
+
+export function grossFor(c: Country, target: number) {
+  if (target <= 0) return 0
+  if (c.model === 'USA') return usGross(c.id.slice(3), target)
+  if (c.model === 'manual') return target / net(c, 1)
+  const t = table(c)
+  if (t) {
+    // Search left to right. Tax credits can create more than one solution.
+    const { wage, net: a } = t
+    const i = a.findIndex((n) => n >= target)
+    if (i === 0) return (wage * 0.5 * target) / a[0]
+    if (i === -1) return wage * (2.5 + (0.1 * (target - a[200])) / (a[200] - a[190]))
+    return (wage / 100) * (49 + i + (target - a[i - 1]) / (a[i] - a[i - 1]))
+  }
+  if (c.model === 'ARE' || (c.model === 'HKG' && target < 85200)) return target
+  let lo = 0,
+    hi = target * 3
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2
+    if (net(c, mid) < target) lo = mid
+    else hi = mid
+  }
+  return hi
+}
+
+export function compare(home: Country, gross: number, dest: Country, rates: Rates) {
+  const fx = exchange(home, dest, rates)
+  const take = net(home, gross) * fx
+  const required = grossFor(dest, take)
+  return {
+    dest,
+    fx,
+    take,
+    required,
+    converted: required / fx,
+    rate: required ? 100 * (1 - take / required) : 0,
+    difference: gross ? 100 * (required / fx / gross - 1) : 0,
+    projected: outside(dest, required),
+  }
+}
+export type Result = ReturnType<typeof compare>

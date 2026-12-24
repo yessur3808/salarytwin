@@ -1,0 +1,11 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+.DS_Store
+.ssr/
+# Build outputs, environment files, and local caches
+/*.html
+!/index.html
+.env*
+__pycache__/
