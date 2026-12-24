@@ -1,10 +1,10 @@
-# TakeHomeMatch
+# SalaryTwin
 
-[Compare international salaries](https://yessur3808.github.io/takehomematch/) or start with [US states](https://yessur3808.github.io/takehomematch/us-salary-comparison-by-state/), [Canadian provinces](https://yessur3808.github.io/takehomematch/canada-salary-comparison-by-province/) or [UK nations](https://yessur3808.github.io/takehomematch/uk-take-home-pay-comparison/).
+[Compare international salaries](https://yessur3808.github.io/salarytwin/) or start with [US states](https://yessur3808.github.io/salarytwin/us-salary-comparison-by-state/), [Canadian provinces](https://yessur3808.github.io/salarytwin/canada-salary-comparison-by-province/) or [UK nations](https://yessur3808.github.io/salarytwin/uk-take-home-pay-comparison/).
 
 Enter a gross salary and find out what you would need to earn elsewhere for the same take-home pay. The 2025 estimates assume a single employee without children. Living costs are excluded.
 
-For a standalone calculator, run the build and open `TakeHomeMatch.html`. It includes the tax tables, exchange-rate snapshot, flags, font and map. It can run without a connection. Open a result to see both currencies, the deductions and a remove button.
+For a standalone calculator, run the build and open `SalaryTwin.html`. It includes the tax tables, exchange-rate snapshot, flags, font and map. It can run without a connection. Open a result to see both currencies, the deductions and a remove button.
 
 ## Regional comparisons
 
@@ -26,7 +26,7 @@ Use Node 24 and npm. Run `npm ci`, then `npm run dev`. No API keys or backend ar
 
 GitHub Actions builds, tests and publishes `dist/` to GitHub Pages on pushes to `main`. Pull requests run the checks without deploying. For another deployment, update `site.json` with the final public URL including its trailing slash. Run `npm run build`, then `node scripts/share.mjs` and build again to refresh the preview.
 
-The four pages in `src/pages.ts` have different comparison presets and examples. The build renders each as HTML for crawlers and then React adds interactive controls. The [sitemap](https://yessur3808.github.io/takehomematch/sitemap.xml) contains only public presets. Use the project URL prefix and sitemap in Search Console to check discovery and indexing.
+The four pages in `src/pages.ts` have different comparison presets and examples. The build renders each as HTML for crawlers and then React adds interactive controls. The [sitemap](https://yessur3808.github.io/salarytwin/sitemap.xml) contains only public presets. Use the project URL prefix and sitemap in Search Console to check discovery and indexing.
 
 The hosted version shares comparisons through URL fragments. The standalone version copies a text summary. Both contain the gross salary. Sharing is opt-in. The app requests the complete EUR rate table without transmitting the salary or country choices.
 
