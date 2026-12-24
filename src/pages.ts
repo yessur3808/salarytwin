@@ -30,16 +30,16 @@ export const pages = [
     heading: 'Compare pay by US state',
     intro: 'Find the salary you’d need in another state after taxes and payroll deductions.',
     description:
-      'Compare after-tax salaries across all 50 US states and Washington, DC. Estimate the gross pay needed to match your paycheck using 2025 tax rules.',
+      'Compare after-tax salaries across all 50 US states and Washington, DC. Estimate the gross pay needed to match your paycheck using 2026 tax rules.',
     from: 'US-CA',
     gross: 100000,
-    to: ['US-TX', 'US-NY', 'US-WA', 'US-FL', 'US-IL', 'US-MA'],
+    to: ['US-TX', 'US-NY', 'US-NY-NYC', 'US-WA', 'US-FL', 'US-IL', 'US-MA'],
     topic: 'What does a California salary equal in Texas?',
     explanation:
       'Federal income tax, Social Security and Medicare apply in both places. California adds state income tax and a disability insurance deduction. Texas has no state tax on wages. Open a result to see the federal, state and payroll amounts separately.',
     question: 'Does this include city or county income tax?',
     answer:
-      'The estimate covers statewide deductions. A resident of New York City, for example, may owe additional city income tax. Check local taxes separately when comparing job offers.',
+      'Select New York City, Philadelphia, Detroit, Kansas City (Missouri) or St. Louis to include resident city tax. State entries exclude city and county taxes. For other localities, enter a total effective rate.',
   },
   {
     slug: 'canada-salary-comparison-by-province/',
@@ -48,7 +48,7 @@ export const pages = [
     heading: 'Compare pay across Canada',
     intro: 'Match your net salary across Canada’s provinces and territories.',
     description:
-      'Compare 2025 take-home pay in all Canadian provinces and territories. Find the equivalent gross salary with federal tax, provincial tax and payroll deductions.',
+      'Compare 2026 take-home pay in all Canadian provinces and territories. Find the equivalent gross salary with federal tax, provincial tax and payroll deductions.',
     from: 'CA-ON',
     gross: 100000,
     to: ['CA-QC', ...regionIds('CA').filter((id) => id !== 'CA-QC' && id !== 'CA-ON')],
@@ -66,13 +66,13 @@ export const pages = [
     heading: 'Compare pay across the UK',
     intro: 'Compare salaries after Income Tax and National Insurance in all four UK nations.',
     description:
-      'Compare take-home pay in England, Scotland, Wales and Northern Ireland. Find the salary that matches your net earnings under the 2025/26 tax bands.',
+      'Compare take-home pay in England, Scotland, Wales and Northern Ireland. Find the salary that matches your net earnings under the 2026/27 tax bands.',
     from: 'GB-ENG',
     gross: 65000,
     to: ['GB-SCT', 'GB-WLS', 'GB-NIR'],
     topic: 'How does Scottish income tax change take-home pay?',
     explanation:
-      'For 2025/26, Scotland has separate tax bands on employment earnings. The calculator applies the same employee National Insurance rules across the UK. England, Wales and Northern Ireland give the same estimate under these assumptions.',
+      'For 2026/27, Scotland has separate tax bands on employment earnings. The calculator applies the same employee National Insurance rules across the UK. England, Wales and Northern Ireland give the same estimate under these assumptions.',
     question: 'Are student loans and workplace pensions included?',
     answer:
       'The calculation excludes student loan repayments and workplace pension contributions. Compare those amounts separately, particularly when the new role offers a different employer pension contribution.',

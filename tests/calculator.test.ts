@@ -29,9 +29,9 @@ test('UK PAYE, including allowance taper and additional rate', () => {
   near(net(uk, 200000), 117786.4)
 })
 
-test('Singapore relief, Hong Kong MPF and tax credit, UAE expat', () => {
+test('Singapore relief, Hong Kong MPF and 2026/27 allowance, UAE expat', () => {
   near(net(byId.get('SG')!, 81000), 81000 - 3350)
-  near(net(byId.get('HK')!, 350000), 350000 - 17500 - 16085 + 3000)
+  near(net(byId.get('HK')!, 350000), 350000 - 17500 - 14250)
   near(grossFor(byId.get('HK')!, 84000), 84000)
   near(grossFor(byId.get('AE')!, 123456), 123456)
 })
@@ -53,7 +53,7 @@ test('OECD values match all 201 observations per country using a table', () => {
 })
 
 test('All automatic regional and country comparisons preserve take-home in home currency', () => {
-  assert.equal(locations.length, 106)
+  assert.equal(locations.length, 111)
   for (const from of locations)
     for (const to of locations) {
       if (from === to) continue
@@ -107,23 +107,81 @@ test('all US states and DC, Canadian provinces and territories and UK nations ha
   }
 })
 test('US single filer with a standard deduction, employee payroll taxes and state taxes', () => {
-  near(usTaxes('TX', 100000).income, 13449)
+  near(usTaxes('TX', 100000).income, 13170)
   near(usTaxes('TX', 100000).fica, 7650)
-  near(usTaxes('TX', 100000).net, 78901)
-  near(usTaxes('FL', 250000).fica, 176100 * 0.062 + 250000 * 0.0145 + 50000 * 0.009)
-  near(usTaxes('CA', 100000).payroll, 1200)
-  near(usTaxes('CA', 100000).regional, 5054.98)
-  near(usTaxes('CA', 100000).net, 72646.02)
+  near(usTaxes('TX', 100000).net, 79180)
+  near(usTaxes('FL', 250000).fica, 184500 * 0.062 + 250000 * 0.0145 + 50000 * 0.009)
+  near(usTaxes('CA', 100000).payroll, 1300)
+  near(usTaxes('CA', 100000).regional, 4910.86)
+  near(usTaxes('CA', 100000).net, 72969.14)
   near(usTaxes('PA', 100000).regional, 3070)
   const dc = byId.get('US-DC')!
-  const target = net(dc, 220000)
-  assert.ok(grossFor(dc, target) < 219000)
+  const target = net(dc, 225000)
+  assert.ok(grossFor(dc, target) < 224000)
   near(net(dc, grossFor(dc, target)), target)
 })
 test('Scottish starter rate, Canadian payroll caps and province differences', () => {
   near(net(byId.get('GB-SCT')!, 14000), 14000 - 1430 * 0.27)
   assert.ok(net(byId.get('GB-SCT')!, 65000) < net(byId.get('GB-ENG')!, 65000))
-  near(canadaTaxes('ON', 100000).payroll, 4034.1 + 396 + 1077.48)
-  near(canadaTaxes('QC', 100000).payroll, 4339.2 + 396 + 860.67 + 484.12)
+  near(canadaTaxes('ON', 100000).payroll, 4230.45 + 416 + 1123.07)
+  near(canadaTaxes('QC', 100000).payroll, 4479.3 + 416 + 895.7 + 430)
   assert.ok(canadaTaxes('BC', 100000).net > canadaTaxes('ON', 100000).net)
+})
+
+test('Resident city taxes add to the correct state without changing state-only estimates', () => {
+  for (const [city, amount] of Object.entries({
+    'NY-NYC': 12000 * 0.03078 + 13000 * 0.03762 + 25000 * 0.03819 + 42000 * 0.03876,
+    'PA-PHL': 3737.5,
+    'MI-DET': 2385.6,
+    'MO-STL': 1000,
+    'MO-KC': 1000,
+  })) {
+    const state = usTaxes(city.slice(0, 2), 100000)
+    const result = usTaxes(city, 100000)
+    near(result.city, amount)
+    near(result.net, state.net - amount)
+    near(grossFor(byId.get('US-' + city)!, result.net), 100000)
+  }
+  near(usTaxes('NY-NYC', 8000).city, 0)
+  near(usTaxes('MI-DET', 600).city, 0)
+})
+test('Named local overrides are complete rates across all models', () => {
+  for (const id of ['US', 'AU', 'IN', 'CA', 'GB']) {
+    const place = decodeCountry(id + '~Test%2C%20Town:28.5')!
+    near(net(place, 100000), 71500)
+    assert.equal(encodeCountry(place), id + '~Test%2C%20Town:28.5')
+  }
+})
+import { mergeRates } from '../src/rates.ts'
+test('Refresh retains dated rates on partial, older, future or malformed responses', () => {
+  const rates = { ...fallback, USD: { date: '2026-01-01', rate: 1.2 } }
+  const quote = { base: 'EUR', quote: 'USD', date: '2026-03-02', rate: 1.21 }
+  const today = '2026-03-03'
+  for (const bad of [
+    { rate: 0 },
+    { rate: Infinity },
+    { date: '2026-03-04' },
+    { date: '2026-02-31' },
+    { date: '2025-12-31' },
+    { base: 'GBP' },
+    { quote: '__proto__' },
+  ])
+    assert.equal(mergeRates(rates, [{ ...quote, ...bad }], today), rates)
+  const refreshed = mergeRates(rates, [quote], today)
+  assert.deepEqual(refreshed.USD, { date: quote.date, rate: quote.rate })
+  assert.equal(refreshed.GBP, rates.GBP)
+  assert.equal(rates.USD.rate, 1.2)
+})
+import { needsReview } from '../src/finance.ts'
+test('Warnings use the correct tax-year boundary and skip custom inputs', () => {
+  for (const [id, end, start] of [
+    ['US-NY-NYC', '2026-12-31', '2027-01-01'],
+    ['CA-ON', '2026-12-31', '2027-01-01'],
+    ['GB-SCT', '2027-04-05', '2027-04-06'],
+    ['HK', '2027-03-31', '2027-04-01'],
+  ]) {
+    assert.equal(needsReview(byId.get(id)!, end), false)
+    assert.equal(needsReview(byId.get(id)!, start), true)
+  }
+  assert.equal(needsReview(decodeCountry('US~Denver:25')!, '2029-01-01'), false)
 })

@@ -11,17 +11,17 @@ export function tax(pay: number, bands: Bands) {
 
 const federal: Bands = [
   [0, 10],
-  [11925, 12],
-  [48475, 22],
-  [103350, 24],
-  [197300, 32],
-  [250525, 35],
-  [626350, 37],
+  [12400, 12],
+  [50400, 22],
+  [105700, 24],
+  [201775, 32],
+  [256225, 35],
+  [640600, 37],
 ]
-const deduction = 15750
+const deduction = 16100
 type State = keyof typeof states
 
-// Piecewise linear 2025 PolicyEngine samples. Above the grid extend the final slope.
+// Piecewise linear 2026 PolicyEngine samples. Above the grid extend the final slope.
 function interpolate(points: number[][], pay: number) {
   const end = points.findIndex(([x]) => x >= pay)
   const i = end < 0 ? points.length - 1 : Math.max(1, end)
@@ -30,13 +30,50 @@ function interpolate(points: number[][], pay: number) {
   return y + ((pay - x) * (y2 - y)) / (x2 - x)
 }
 
+// Full-year residents working in the same city, level monthly wages, before refunds.
+export const cities: Record<string, { name: string; bands: Bands; source: string }> = {
+  'MI-DET': {
+    name: 'Detroit, MI',
+    bands: [[600, 2.4]],
+    source:
+      'https://detroitmi.gov/departments/office-chief-financial-officer/ocfo-divisions/office-treasury/income-tax/income-tax-information',
+  },
+  'MO-KC': {
+    name: 'Kansas City, MO',
+    bands: [[0, 1]],
+    source: 'https://www.kcmo.gov/city-hall/departments/finance/tax-home/tax-faqs',
+  },
+  'NY-NYC': {
+    name: 'New York City, NY',
+    bands: [
+      [8000, 3.078],
+      [20000, 3.762],
+      [33000, 3.819],
+      [58000, 3.876],
+    ],
+    source: 'https://www.tax.ny.gov/forms/html-instructions/2026/it/it201i-2026.htm',
+  },
+  'PA-PHL': {
+    name: 'Philadelphia, PA',
+    bands: [[0, (3.74 + 3.735) / 2]],
+    source: 'https://www.phila.gov/services/business-self-employment/business-taxes/wage-tax-employers/',
+  },
+  'MO-STL': {
+    name: 'St. Louis, MO',
+    bands: [[0, 1]],
+    source:
+      'https://www.stlouis-mo.gov/government/departments/collector/earnings-tax/individual-earnings-tax-info.cfm',
+  },
+}
+
 export function usTaxes(state: string, pay: number) {
-  const data = states[state as State]
+  const data = states[state.slice(0, 2) as State]
   const income = tax(pay - deduction, federal)
-  const fica = Math.min(pay, 176100) * 0.062 + pay * 0.0145 + Math.max(0, pay - 200000) * 0.009
+  const fica = Math.min(pay, 184500) * 0.062 + pay * 0.0145 + Math.max(0, pay - 200000) * 0.009
   const regional = interpolate(data.income, pay)
   const payroll = interpolate(data.payroll, pay)
-  return { income, fica, regional, payroll, net: pay - income - fica - regional - payroll }
+  const city = tax(pay, cities[state]?.bands ?? [])
+  return { income, fica, regional, payroll, city, net: pay - income - fica - regional - payroll - city }
 }
 
 // Phase-outs can reduce take-home at a threshold. Invert the first crossing,
@@ -45,10 +82,11 @@ const grids = new Map<string, number[][]>()
 export function usGross(state: string, target: number) {
   let points = grids.get(state)
   if (!points) {
-    const data = states[state as State]
+    const data = states[state.slice(0, 2) as State]
     const knots = [
-      176100,
+      184500,
       200000,
+      ...(cities[state]?.bands ?? []).map(([x]) => x),
       ...federal.map(([x]) => x + deduction),
       ...data.income.map(([x]) => x),
       ...data.payroll.map(([x]) => x),
@@ -59,31 +97,31 @@ export function usGross(state: string, target: number) {
   return interpolate(points, target)
 }
 
-// 2025 annual rates and personal amounts, not the prorated second-half pay tables.
+// 2026 annual rates and personal amounts, not the prorated second-half pay tables.
 const provinces: Record<string, [string, number, Bands]> = {
   AB: [
     'Alberta',
-    22323,
+    22769,
     [
       [0, 8],
-      [60000, 10],
-      [151234, 12],
-      [181481, 13],
-      [241974, 14],
-      [362961, 15],
+      [61200, 10],
+      [154259, 12],
+      [185111, 13],
+      [246813, 14],
+      [370220, 15],
     ],
   ],
   BC: [
     'British Columbia',
-    12932,
+    13216,
     [
-      [0, 5.06],
-      [49279, 7.7],
-      [98560, 10.5],
-      [113158, 12.29],
-      [137407, 14.7],
-      [186306, 16.8],
-      [259829, 20.5],
+      [0, 5.6],
+      [50363, 7.7],
+      [100728, 10.5],
+      [115648, 12.29],
+      [140430, 14.7],
+      [190405, 16.8],
+      [265545, 20.5],
     ],
   ],
   MB: [
@@ -97,116 +135,117 @@ const provinces: Record<string, [string, number, Bands]> = {
   ],
   NB: [
     'New Brunswick',
-    13396,
+    13664,
     [
       [0, 9.4],
-      [51306, 14],
-      [102614, 16],
-      [190060, 19.5],
+      [52333, 14],
+      [104666, 16],
+      [193861, 19.5],
     ],
   ],
   NL: [
     'Newfoundland and Labrador',
-    11067,
+    13094,
     [
       [0, 8.7],
-      [44192, 14.5],
-      [88382, 15.8],
-      [157792, 17.8],
-      [220910, 19.8],
-      [282214, 20.8],
-      [564429, 21.3],
-      [1128858, 21.8],
+      [44678, 14.5],
+      [89354, 15.8],
+      [159528, 17.8],
+      [223340, 19.8],
+      [285319, 20.8],
+      [570638, 21.3],
+      [1141275, 21.8],
     ],
   ],
   NT: [
     'Northwest Territories',
-    17842,
+    18198,
     [
       [0, 5.9],
-      [51964, 8.6],
-      [103930, 12.2],
-      [168967, 14.05],
+      [53003, 8.6],
+      [106009, 12.2],
+      [172346, 14.05],
     ],
   ],
   NS: [
     'Nova Scotia',
-    11744,
+    11932,
     [
       [0, 8.79],
-      [30507, 14.95],
-      [61015, 16.67],
-      [95883, 17.5],
-      [154650, 21],
+      [30995, 14.95],
+      [61991, 16.67],
+      [97417, 17.5],
+      [157124, 21],
     ],
   ],
   NU: [
     'Nunavut',
-    19274,
+    19659,
     [
       [0, 4],
-      [54707, 7],
-      [109413, 9],
-      [177881, 11.5],
+      [55801, 7],
+      [111602, 9],
+      [181439, 11.5],
     ],
   ],
   ON: [
     'Ontario',
-    12747,
+    12989,
     [
       [0, 5.05],
-      [52886, 9.15],
-      [105775, 11.16],
+      [53891, 9.15],
+      [107785, 11.16],
       [150000, 12.16],
       [220000, 13.16],
     ],
   ],
   PE: [
     'Prince Edward Island',
-    14650,
+    15000,
     [
       [0, 9.5],
-      [33328, 13.47],
-      [64656, 16.6],
-      [105000, 17.62],
-      [140000, 19],
+      [33928, 13.47],
+      [65820, 16.6],
+      [106890, 17.62],
+      [142520, 19],
+      [200000, 20],
     ],
   ],
   QC: [
     'Québec',
-    18571,
+    18952,
     [
       [0, 14],
-      [53255, 19],
-      [106495, 24],
-      [129590, 25.75],
+      [54345, 19],
+      [108680, 24],
+      [132245, 25.75],
     ],
   ],
   SK: [
     'Saskatchewan',
-    19491,
+    20381,
     [
       [0, 10.5],
-      [53463, 12.5],
-      [152750, 14.5],
+      [54532, 12.5],
+      [155805, 14.5],
     ],
   ],
   YT: [
     'Yukon',
-    16129,
+    16452,
     [
       [0, 6.4],
-      [57375, 9],
-      [114750, 10.9],
-      [177882, 12.8],
+      [58523, 9],
+      [117045, 10.9],
+      [181440, 12.8],
       [500000, 15],
     ],
   ],
 }
 const bounded = (n: number, max: number) => Math.min(max, Math.max(0, n))
 function ontario(salary: number, incomeTax: number) {
-  const surtax = Math.max(0, incomeTax - 5710) * 0.2 + Math.max(0, incomeTax - 7307) * 0.36
-  const reduction = bounded(588 - incomeTax, incomeTax)
+  const surtax = Math.max(0, incomeTax - 5818) * 0.2 + Math.max(0, incomeTax - 7446) * 0.36
+  const reduction = bounded(600 - incomeTax, incomeTax)
   const premium =
     bounded((salary - 20000) * 0.06, 300) +
     bounded((salary - 36000) * 0.06, 150) +
@@ -216,31 +255,32 @@ function ontario(salary: number, incomeTax: number) {
 export function canadaTaxes(province: string, pay: number) {
   const [, basic, bands] = provinces[province]
   const qc = province === 'QC'
-  const eligible = bounded(pay - 3500, 67800)
-  const base = eligible * (qc ? 0.054 : 0.0495)
-  const enhanced = eligible * 0.01 + bounded(pay - 71300, 9900) * 0.04
+  const eligible = bounded(pay - 3500, 71100)
+  const base = eligible * (qc ? 0.053 : 0.0495)
+  const enhanced = eligible * 0.01 + bounded(pay - 74600, 10400) * 0.04
   const insurance =
-    Math.min(pay, 65700) * (qc ? 0.0131 : 0.0164) + (qc ? Math.min(pay, 98000) * 0.00494 : 0)
+    Math.min(pay, 68900) * (qc ? 0.013 : 0.0163) + (qc ? Math.min(pay, 103000) * 0.0043 : 0)
   const salary = pay - enhanced
-  const allowance = 16129 - 1591 * bounded((salary - 177882) / (253414 - 177882), 1)
-  const employment = Math.min(1471, pay)
+  const allowance = 16452 - 1623 * bounded((salary - 181440) / (258482 - 181440), 1)
+  const employment = Math.min(1501, pay)
   const credits = insurance + base
   const grossTax = tax(salary, [
-    [0, 14.5],
-    [57375, 20.5],
-    [114750, 26],
-    [177882, 29],
-    [253414, 33],
+    [0, 14],
+    [58523, 20.5],
+    [117045, 26],
+    [181440, 29],
+    [258482, 33],
   ])
-  const income = Math.max(0, grossTax - 0.145 * (allowance + employment + credits)) * (qc ? 0.835 : 1)
+  const income = Math.max(0, grossTax - 0.14 * (allowance + employment + credits)) * (qc ? 0.835 : 1)
   let localBasic = basic
   if (province === 'YT') localBasic = allowance + employment
   if (province === 'MB') localBasic *= 1 - bounded((salary - 200000) / 200000, 1)
-  const taxable = salary - (qc ? Math.min(1420, pay * 0.06) : 0)
+  const taxable = salary - (qc ? Math.min(1450, pay * 0.06) : 0)
   let regional = Math.max(
     0,
     tax(taxable, bands) - ((localBasic + (qc ? 0 : credits)) * bands[0][1]) / 100,
   )
+  if (province === 'BC') regional -= bounded(690 - Math.max(0, salary - 25570) * 0.0356, regional)
   if (province === 'ON') regional = ontario(salary, regional)
   const payroll = credits + enhanced + (['NT', 'NU'].includes(province) ? pay * 0.02 : 0)
   return { income, regional, payroll, net: pay - income - regional - payroll }

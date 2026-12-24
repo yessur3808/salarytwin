@@ -1,4 +1,6 @@
-import { coverage, regions, tax, usTaxes, usGross, canadaTaxes } from './regions.ts'
+import rules from './data/rules.json' with { type: 'json' }
+import years from './data/years.json' with { type: 'json' }
+import { cities, coverage, regions, tax, usTaxes, usGross, canadaTaxes } from './regions.ts'
 import other from './data/manual.json' with { type: 'json' }
 import tables from './data/oecd.json' with { type: 'json' }
 import snapshot from './data/rates.json' with { type: 'json' }
@@ -71,6 +73,32 @@ export const locations = groups.flatMap((c) =>
     ? Object.entries(regions[c.id]).map(([code, region]) => ({ ...c, id: c.id + '-' + code, region }))
     : [c],
 )
+const usa = groups.find((c) => c.id === 'US')!
+locations.push(
+  ...Object.entries(cities).map(([code, city]) => ({ ...usa, id: 'US-' + code, region: city.name })),
+)
+function directRule(key: Model) {
+  return Object.hasOwn(rules, key) ? rules[key as keyof typeof rules] : undefined
+}
+export function taxYear(c: Country) {
+  if (c.model === 'manual') return 'Custom rate'
+  return directRule(c.model)?.year ?? 'OECD ' + years[c.model as keyof typeof years]
+}
+export function needsReview(c: Country, today: string) {
+  if (!today || c.model === 'manual') return false
+  const rule = directRule(c.model)
+  if (rule) return today >= rule.expires
+  return Number(today.slice(0, 4)) > years[c.model as keyof typeof years] + 1
+}
+export const oecdYears = [
+  ...new Set(
+    Object.entries(years)
+      .filter(([key]) => !Object.hasOwn(rules, key))
+      .map(([, year]) => year),
+  ),
+]
+  .sort()
+  .join(', ')
 export const byId = new Map(locations.map((c) => [c.id, c]))
 // Older links carried a country alone. Display the example jurisdiction explicitly.
 for (const [id, code] of Object.entries({ US: 'US-CA', GB: 'GB-ENG', CA: 'CA-ON' }))
@@ -121,8 +149,8 @@ export function decodeCountry(code: string) {
   let c = manualCountries.find((m) => m.id === id)
   const [parent, ...pieces] = id.split('~')
   const place = pieces.join('~')
-  const base = byId.get(parent)
-  if (base && coverage[parent] && place) {
+  const base = groups.find((c) => c.id === parent) ?? manualCountries.find((c) => c.id === parent)
+  if (base && place) {
     try {
       const label = decodeURIComponent(place).trim()
       if (!label || label.length > 40) return
@@ -152,8 +180,8 @@ function uk(g: number, scottish: boolean) {
       scottish
         ? [
             [0, 19],
-            [2827, 20],
-            [14921, 21],
+            [3967, 20],
+            [16956, 21],
             [31092, 42],
             [62430, 45],
             [125140, 48],
@@ -192,7 +220,7 @@ function singapore(g: number) {
 function hongKong(g: number) {
   const mpf = g < 85200 ? 0 : Math.min(g * 0.05, 18000)
   const earnings = g - mpf
-  const progressive = tax(earnings - 132000, [
+  const progressive = tax(earnings - 145000, [
     [0, 2],
     [50000, 6],
     [100000, 10],
@@ -203,7 +231,7 @@ function hongKong(g: number) {
     [0, 15],
     [5000000, 16],
   ])
-  return earnings - Math.max(0, Math.min(progressive, standard) - 3000)
+  return earnings - Math.min(progressive, standard)
 }
 
 function table(c: Country) {

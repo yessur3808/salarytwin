@@ -1,7 +1,10 @@
+import stateModel from './data/state-model.json' with { type: 'json' }
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, ChevronLeft, Check, Copy, ExternalLink, Info, Search, X } from 'lucide-react'
-import { regions, regionLabels, coverage } from './regions.ts'
+import { cities, regions, regionLabels, coverage } from './regions.ts'
 import {
+  oecdYears,
+  taxYear,
   manualCountries,
   groups,
   locations,
@@ -54,28 +57,6 @@ export function World() {
         paintOrder="stroke"
       />
     </svg>
-  )
-}
-
-export function Ring({ value }: { value: number }) {
-  return (
-    <div className="ring">
-      <svg aria-hidden="true" viewBox="0 0 120 120" fill="none" strokeWidth="11">
-        <circle cx="60" cy="60" r="53" stroke="#d4e2ff" />
-        <circle
-          cx="60"
-          cy="60"
-          r="53"
-          transform="rotate(-90 60 60)"
-          pathLength="100"
-          stroke="#3266f5"
-          strokeDasharray={value + ' 100'}
-          strokeLinecap={value ? 'round' : 'butt'}
-        />
-      </svg>
-      <strong>{value ? percent(value) : '—'}</strong>
-      <span>kept</span>
-    </div>
   )
 }
 
@@ -203,6 +184,7 @@ export function Picker({
     initial && groups.find((c) => c.id === countryCode(initial)),
   )
   const [custom, setCustom] = useState(false)
+  const [customSearch, setCustomSearch] = useState(false)
   const [place, setPlace] = useState('')
   const search = useRef<HTMLInputElement>(null)
   const available = (c: Country) => !adding || (c.id !== home.id && !selected.some((s) => s.id === c.id))
@@ -214,6 +196,11 @@ export function Picker({
   }
   if (manual) return <RateForm country={manual} choose={choose} close={close} />
   function pick(c: Country) {
+    if (!group && customSearch) {
+      enter(c)
+      setCustom(true)
+      return
+    }
     if (!group && (regions[c.id] || coverage[c.id])) return enter(c)
     if (c.model !== 'manual') choose(c)
     else setManual([home, ...selected].find((item) => item.id === c.id) ?? c)
@@ -227,21 +214,33 @@ export function Picker({
   const options = group
     ? locations.filter((c) => countryCode(c) === group.id)
     : [...groups, ...manualCountries]
-  const shown = options.filter(
-    (c) => ((!group && (regions[c.id] || coverage[c.id])) || available(c)) && matches(c),
-  )
+  const cityOptions =
+    group?.id === 'US' ? options.filter((c) => cities[c.id.slice(3)] && available(c) && matches(c)) : []
+  const shown = options
+    .filter((c) => !cities[c.id.slice(3)])
+    .filter(
+      (c) =>
+        (customSearch || (!group && (regions[c.id] || coverage[c.id])) || available(c)) && matches(c),
+    )
   const direct =
-    term && !group
+    term && !group && !customSearch
       ? locations.filter(
           (c) =>
             regions[countryCode(c)] &&
             available(c) &&
             (normalized(c.region!).includes(term) ||
               c.id.toLowerCase() === term ||
-              c.id.slice(3).toLowerCase() === term),
+              c.id.slice(3).toLowerCase() === term ||
+              c.id.split('-').at(-1)?.toLowerCase() === term),
         )
       : []
-  const title = group ? group.name : adding ? 'Add a location' : 'Choose your location'
+  const title = group
+    ? group.name
+    : customSearch
+      ? 'Choose a country for your local rate'
+      : adding
+        ? 'Add a location'
+        : 'Choose your location'
   const local = group && place.trim() ? localCountry(group, place.trim()) : null
   function list(label: string, items: Country[]) {
     if (!items.length) return null
@@ -249,7 +248,7 @@ export function Picker({
       <div>
         <h3>{label}</h3>
         {items.map((c) => {
-          const nested = !group && (regions[c.id] || coverage[c.id])
+          const nested = !group && !customSearch && (regions[c.id] || coverage[c.id])
           return (
             <button className="choice" key={c.id} onClick={() => pick(c)}>
               <Flag country={c} />
@@ -267,19 +266,28 @@ export function Picker({
   }
   return (
     <Modal title={title} close={close}>
-      {group && (
-        <button className="back" onClick={() => enter()}>
+      {(group || customSearch) && (
+        <button
+          className="back"
+          onClick={() => {
+            setCustomSearch(false)
+            enter()
+          }}
+        >
           <ChevronLeft size={16} />
           All countries
         </button>
       )}
-      {group && !grouped ? (
+      {group && (!grouped || custom) ? (
         <>
           <p>
-            Local taxes can vary. Use the published example or enter the total effective rate for a
-            specific location.
+            {custom
+              ? 'Enter a place name, then its total effective rate including all taxes and payroll deductions.'
+              : 'Choose the reference estimate or enter a total rate for your location.'}
           </p>
-          {available(group) && <div className="choices">{list('Automatic estimate', [group])}</div>}
+          {!custom && available(group) && (
+            <div className="choices">{list('Automatic estimate', [group])}</div>
+          )}
           {custom ? (
             <form
               onSubmit={(e) => {
@@ -316,11 +324,21 @@ export function Picker({
               ref={search}
               type="search"
               aria-label="Search locations"
-              placeholder={group ? 'Search ' + group.name : 'Search country, state, region or currency'}
+              placeholder={
+                group
+                  ? 'Search ' + group.name
+                  : customSearch
+                    ? 'Search countries'
+                    : 'Search country, state, city or currency'
+              }
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                const first = shown.find((c) => c.id.toLowerCase() === term) ?? direct[0] ?? shown[0]
+                const first =
+                  shown.find((c) => c.id.toLowerCase() === term) ??
+                  direct[0] ??
+                  shown[0] ??
+                  cityOptions[0]
                 if (e.key === 'Enter' && first) pick(first)
               }}
             />
@@ -335,17 +353,32 @@ export function Picker({
                   : 'UK nations'}
             </button>
           )}
+          {!customSearch && (
+            <button
+              className="local-rate"
+              onClick={() => {
+                if (group) setCustom(true)
+                else {
+                  setCustomSearch(true)
+                  search.current?.focus()
+                }
+              }}
+            >
+              Enter a local rate
+            </button>
+          )}
           <div className="choices" key={group?.id}>
+            {list('Cities with resident tax', cityOptions)}
             {list('Matching regions', direct)}
             {list(
-              group ? regionLabels[group.id] : 'Automatic tax estimate',
+              group ? regionLabels[group.id] : customSearch ? 'Countries' : 'Automatic tax estimate',
               shown.filter((c) => c.model !== 'manual'),
             )}
             {list(
               'Enter your own tax rate',
               shown.filter((c) => c.model === 'manual'),
             )}
-            {!shown.length && !direct.length && (
+            {!shown.length && !direct.length && !cityOptions.length && (
               <p className="no-results">
                 No matching locations. Try another name
                 {adding ? ' or check your existing selections' : ''}.
@@ -406,6 +439,20 @@ export function Share({ url, summary, close }: { url: string; summary: string; c
   )
 }
 
+const sources: Partial<Record<Country['model'], string>> = {
+  USA: 'https://www.irs.gov/newsroom/working-families-tax-cuts-individuals-and-workers',
+  CAN: 'https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/current-year.html',
+  GBR: 'https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2026-to-2027',
+  SGP: 'https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-residency-and-tax-rates/individual-income-tax-rates',
+  HKG: 'https://www.ird.gov.hk/eng/pdf/pam61e.pdf',
+  ARE: 'https://u.ae/en/information-and-services/finance-and-investment/taxation/other-taxes',
+}
+function taxSource(country: Country) {
+  return (
+    sources[country.model] ??
+    'https://data-explorer.oecd.org/vis?df[ag]=OECD.CTP.TPS&df[id]=DSD_TAX_WAGES_DECOMP%40DF_TW_DECOMP&df[ds]=dsDisseminateFinalDMZ'
+  )
+}
 function Source({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a href={href} target="_blank" rel="noreferrer">
@@ -443,7 +490,7 @@ export function MethodContent() {
       </p>
       <h3>Data and limitations</h3>
       <p>
-        For 35 countries we interpolate the 2025{' '}
+        For 35 countries we interpolate the {oecdYears}{' '}
         <Source href="https://data-explorer.oecd.org/vis?df[ag]=OECD.CTP.TPS&df[id]=DSD_TAX_WAGES_DECOMP%40DF_TW_DECOMP&df[ds]=dsDisseminateFinalDMZ">
           OECD Taxing Wages data
         </Source>{' '}
@@ -456,54 +503,51 @@ export function MethodContent() {
         extend the last 10 percentage points’ trend. These projections are less reliable and marked with
         an asterisk.
       </p>
-      <p>Separate calculations apply to six countries and territories for 2025 earnings.</p>
+      <p>Separate calculations apply to six countries and territories for 2026 or 2026/27.</p>
       <ul>
         <li>
-          <Source href="https://www.policyengine.org/us/research/state-income-tax-2025-update">
-            United States
+          <Source href={sources.USA!}>United States</Source> uses a single filer aged 35. We combine
+          federal tax with the standard deduction, Social Security, Medicare and{' '}
+          <Source href="https://github.com/PolicyEngine/policyengine-us">
+            PolicyEngine {stateModel['policyengine-us']}
           </Source>{' '}
-          uses a single filer aged 35. We combine federal tax with the standard deduction, Social
-          Security, Medicare and interpolated state income and payroll taxes. City and county taxes,
-          refundable credits and itemized deductions are excluded. State curves extend the last slope
-          above $30 million.
+          state income and payroll estimates. State entries exclude local taxes. These city entries
+          include resident tax for people living and working there all year with equal monthly pay.{' '}
+          {Object.values(cities).map((c) => (
+            <span key={c.name}>
+              <Source href={c.source}>{c.name}</Source>{' '}
+            </span>
+          ))}{' '}
+          County taxes, refundable credits and itemized deductions are excluded. State curves extend the
+          last slope above $30 million.
         </li>
         <li>
-          <Source href="https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/last-year.html">
-            Canada
-          </Source>{' '}
-          includes federal and provincial or territorial brackets, basic credits, pension and employment
-          insurance deductions. Québec has separate rules. Some lower-income and personal credits are
-          excluded.
+          <Source href={sources.CAN!}>Canada</Source> includes federal and provincial or territorial
+          brackets, basic credits, pension and employment insurance deductions. Québec has separate
+          rules. Some lower-income and personal credits are excluded.
         </li>
         <li>
-          <Source href="https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2025-to-2026">
-            United Kingdom
-          </Source>{' '}
-          uses 2025/26 income tax and employee National Insurance, with separate{' '}
-          <Source href="https://www.gov.uk/scottish-income-tax/2025-to-2026-tax-year">
+          <Source href={sources.GBR!}>United Kingdom</Source> uses 2026/27 income tax and employee
+          National Insurance, with separate{' '}
+          <Source href="https://www.gov.uk/scottish-income-tax/2026-to-2027-tax-year">
             Scottish bands
           </Source>{' '}
           for Scotland.
         </li>
         <li>
-          <Source href="https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-residency-and-tax-rates/individual-income-tax-rates">
-            Singapore
-          </Source>{' '}
-          assumes a foreign tax resident under 55 with S$1,000 earned income relief and no CPF.
+          <Source href={sources.SGP!}>Singapore</Source> assumes a foreign tax resident under 55 with
+          S$1,000 earned income relief and no CPF.
         </li>
         <li>
-          <Source href="https://www.ird.gov.hk/eng/pdf/pam61e.pdf">Hong Kong</Source> includes the basic
-          allowance, annual tax reduction and regular{' '}
+          <Source href={sources.HKG!}>Hong Kong</Source> includes the basic allowance and regular{' '}
           <Source href="https://www.mpfa.org.hk/en/mpf-system/mandatory-contributions/employees">
             MPF contributions
           </Source>{' '}
-          for 2025/26.
+          for 2026/27.
         </li>
         <li>
-          <Source href="https://u.ae/en/information-and-services/finance-and-investment/taxation/other-taxes">
-            United Arab Emirates
-          </Source>{' '}
-          assumes a non-GCC expatriate with no salary tax or pension deductions.
+          <Source href={sources.ARE!}>United Arab Emirates</Source> assumes a non-GCC expatriate with no
+          salary tax or pension deductions.
         </li>
       </ul>
       <p>
@@ -530,7 +574,7 @@ export function Detail({
   home: Country
   gross: number
   period: number
-  remove: () => void
+  remove?: () => void
   edit: () => void
   close: () => void
 }) {
@@ -539,6 +583,7 @@ export function Detail({
   const local = (v: number) => money(dest, v / period)
   const diff = converted - gross
   const parts = regionalTaxes(dest, required)
+  const city = dest.model === 'USA' ? cities[dest.id.slice(3)] : undefined
   return (
     <Modal
       title={
@@ -549,7 +594,13 @@ export function Detail({
       }
       close={close}
     >
-      <p>To match your take-home pay in {fullName(home)}, you’d need to earn</p>
+      <p>
+        {remove ? (
+          <>To match your take-home pay in {fullName(home)}, you’d need to earn</>
+        ) : (
+          'Your gross salary'
+        )}
+      </p>
       <div className="big">
         {local(required)}{' '}
         <span>
@@ -557,17 +608,21 @@ export function Detail({
         </span>
       </div>
       <dl>
-        <div>
-          <dt>Gross in {home.currency}</dt>
-          <dd>{money(home, converted / period)}</dd>
-        </div>
-        <div>
-          <dt>Gross difference</dt>
-          <dd>
-            {diff < -0.005 ? '−' : diff > 0.005 ? '+' : ''}
-            {money(home, Math.abs(diff) / period)}
-          </dd>
-        </div>
+        {remove && (
+          <>
+            <div>
+              <dt>Gross in {home.currency}</dt>
+              <dd>{money(home, converted / period)}</dd>
+            </div>
+            <div>
+              <dt>Gross difference</dt>
+              <dd>
+                {diff < -0.005 ? '−' : diff > 0.005 ? '+' : ''}
+                {money(home, Math.abs(diff) / period)}
+              </dd>
+            </div>
+          </>
+        )}
         <div>
           <dt>Taxes &amp; contributions ({percent(rate)})</dt>
           <dd>{local(required - take)}</dd>
@@ -584,6 +639,12 @@ export function Detail({
               </dt>
               <dd>{local(parts.regional)}</dd>
             </div>
+            {city && 'city' in parts && (
+              <div>
+                <dt>Resident city tax</dt>
+                <dd>{local(Number(parts.city))}</dd>
+              </div>
+            )}
             {'fica' in parts && (
               <div>
                 <dt>Social Security &amp; Medicare</dt>
@@ -600,10 +661,12 @@ export function Detail({
           <dt>Take-home per {term}</dt>
           <dd>{local(take)}</dd>
         </div>
-        <div>
-          <dt>Take-home in {home.currency}</dt>
-          <dd>{money(home, take / fx / period)}</dd>
-        </div>
+        {dest.currency !== home.currency && (
+          <div>
+            <dt>Take-home in {home.currency}</dt>
+            <dd>{money(home, take / fx / period)}</dd>
+          </div>
+        )}
       </dl>
       {dest.currency !== home.currency && (
         <p>
@@ -613,12 +676,28 @@ export function Detail({
       {row.projected && (
         <p>* This salary is outside the OECD wage range. The projected figure is less reliable.</p>
       )}
-      {dest.model === 'USA' && (
+      <p>
+        {dest.model !== 'manual' && 'Tax year '}
+        {taxYear(dest)}
+        {dest.model !== 'manual' && (
+          <>
+            {' '}
+            · <Source href={taxSource(dest)}>Tax source</Source>
+          </>
+        )}
+        {city && (
+          <>
+            {' '}
+            · <Source href={city.source}>Resident tax rules</Source> · Before city credits and refunds
+          </>
+        )}
+      </p>
+      {dest.model === 'USA' && !city && (
         <p>Statewide estimate. Local income taxes and refundable credits are excluded.</p>
       )}
-      {regions[countryCode(dest)] && (
+      {dest.model !== 'manual' && regions[countryCode(dest)] && (
         <button className="primary wide" onClick={edit}>
-          Change {dest.model === 'USA' ? 'state or DC' : regionLabels[countryCode(dest)].toLowerCase()}
+          Change {dest.model === 'USA' ? 'state or city' : regionLabels[countryCode(dest)].toLowerCase()}
         </button>
       )}
       {dest.model === 'manual' && (
@@ -626,10 +705,12 @@ export function Detail({
           Edit your {percent(rate)} tax rate
         </button>
       )}
-      <button className="outline wide" onClick={remove}>
-        <X />
-        Remove from comparison
-      </button>
+      {remove && (
+        <button className="outline wide" onClick={remove}>
+          <X />
+          Remove from comparison
+        </button>
+      )}
     </Modal>
   )
 }

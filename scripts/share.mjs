@@ -9,7 +9,11 @@ const browser = await chromium.launch({
     (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined),
 })
 try {
-  const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, javaScriptEnabled: true })
+  const page = await browser.newPage({
+    colorScheme: 'light',
+    viewport: { width: 1200, height: 630 },
+    javaScriptEnabled: true,
+  })
   await page.route('**/*', (route) => {
     const url = route.request().url()
     if (!url.startsWith(site.url)) return route.abort()

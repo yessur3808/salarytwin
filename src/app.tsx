@@ -16,14 +16,17 @@ import {
   Info,
   Plus,
   Share2,
-  Wallet,
+  Sun,
+  Moon,
+  Monitor,
 } from 'lucide-react'
 import {
   byId,
   compare,
   countryCode,
   fullName,
-  regionalTaxes,
+  taxYear,
+  needsReview,
   encodeCountry,
   decodeCountry,
   fallback,
@@ -32,13 +35,58 @@ import {
   type Country,
   type Result,
 } from './finance.ts'
-import { Detail, Flag, Method, Note, Picker, RateForm, Ring, Share, World } from './components.tsx'
+import { Detail, Flag, Method, Note, Picker, RateForm, Share, World } from './components.tsx'
 import { coverage } from './regions.ts'
 import { useRates } from './rates.ts'
 import { money, normalize, percent, salaryText } from './format.ts'
 
 type Order = 'country' | 'gross' | 'tax' | 'difference'
-type Panel = 'home' | 'add' | 'help' | 'share' | Result | null
+type Panel = 'home' | 'add' | 'breakdown' | 'help' | 'share' | Result | null
+
+const themes = { system: Monitor, light: Sun, dark: Moon }
+type Theme = keyof typeof themes
+function ThemePicker() {
+  const [theme, setTheme] = useState<Theme>('system')
+  const apply = (next: Theme) => {
+    document.documentElement.dataset.theme = next
+    setTheme(next)
+  }
+  useEffect(() => {
+    const parse = (v?: string | null) => (v === 'light' || v === 'dark' ? v : 'system')
+    apply(parse(document.documentElement.dataset.theme))
+    const sync = (event: StorageEvent) => {
+      if (event.key === 'salarytwin.theme' || event.key === null) apply(parse(event.newValue))
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
+  return (
+    <div className="toggle themes" role="group" aria-label="Appearance">
+      {(Object.keys(themes) as Theme[]).map((key) => {
+        const Icon = themes[key]
+        const label = key === 'system' ? 'System default' : key === 'light' ? 'Light mode' : 'Dark mode'
+        return (
+          <button
+            key={key}
+            aria-label={label}
+            title={label}
+            aria-pressed={theme === key}
+            onClick={() => {
+              apply(key)
+              try {
+                localStorage.setItem('salarytwin.theme', key)
+              } catch {
+                /* Storage can be blocked. */
+              }
+            }}
+          >
+            <Icon size={17} />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 function DisplayCurrency({
   home,
@@ -143,6 +191,7 @@ export function App({ url }: { url: URL }) {
   const [local, setLocal] = useState(params.get('display') !== 'home')
   const [edit, setEdit] = useState<Country | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
+  const [sorting, setSorting] = useState(false)
   const [order, setOrder] = useState<{ key: Order; dir: number } | null>(null)
   const rates = useRates()
   const close = () => setPanel(null)
@@ -151,13 +200,16 @@ export function App({ url }: { url: URL }) {
   const valid = annual > 0
   const unit = period === 1 ? 'year' : 'month'
   const rows = selected.map((dest) => compare(home, annual, dest, rates))
-  const dated = [
-    ...new Set(
-      [home, ...selected]
-        .map((c) => (c.currency === 'EUR' ? null : rates[c.currency].date))
-        .filter((s): s is string => !!s),
-    ),
-  ].sort()
+  const usesFx = selected.some((c) => c.currency !== home.currency)
+  const dated = !usesFx
+    ? []
+    : [
+        ...new Set(
+          [home, ...selected]
+            .map((c) => (c.currency === 'EUR' ? null : rates[c.currency].date))
+            .filter((s): s is string => !!s),
+        ),
+      ].sort()
   const date = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
     month: 'short',
@@ -212,8 +264,16 @@ export function App({ url }: { url: URL }) {
     close()
   }
   const add = () => setPanel('add')
-  const shortName = home.id[2] === '-' ? home.id.slice(3) : countryCode(home)
-  const parts = regionalTaxes(home, annual)
+  const shortName = home.id[2] === '-' ? home.id.split('-').at(-1) : countryCode(home)
+  const [today, setToday] = useState('')
+  useEffect(() => {
+    const tick = () => setToday(new Date().toISOString().slice(0, 10))
+    tick()
+    const timer = setInterval(tick, 3600000)
+    return () => clearInterval(timer)
+  }, [])
+  const staleTax = [home, ...selected].filter((c) => needsReview(c, today))
+  const staleFx = today && dated.length > 0 && Date.parse(today) - Date.parse(dated[0]) > 7 * 86400000
   const custom = [home, ...selected].filter((c) => c.model === 'manual')
   const summary = [
     site.name +
@@ -240,7 +300,8 @@ export function App({ url }: { url: URL }) {
         r.dest.currency +
         (r.projected ? '*' : ''),
     ),
-    '2025 estimates, single with no children. Excludes cost of living.',
+    'Single, no children. Excludes cost of living. Tax basis: ' +
+      [home, ...selected].map((c) => fullName(c) + ' (' + taxYear(c) + ')').join(', '),
     ...custom.map((c) => fullName(c) + ' uses a custom ' + c.customRate + '% effective tax rate.'),
     dates && 'Exchange rates ' + dates,
     (projected || rows.some((r) => r.projected)) &&
@@ -266,6 +327,7 @@ export function App({ url }: { url: URL }) {
             {site.name}
           </a>
           <nav>
+            <ThemePicker />
             <button className="help" aria-label="How it works" onClick={() => setPanel('help')}>
               <CircleHelp />
               <span>How it works</span>
@@ -277,9 +339,7 @@ export function App({ url }: { url: URL }) {
               onClick={() => setPanel('share')}
             >
               <Share2 />
-              <span>
-                Share<span className="share-extra"> comparison</span>
-              </span>
+              <span>Share</span>
             </button>
           </nav>
         </div>
@@ -300,10 +360,7 @@ export function App({ url }: { url: URL }) {
         <section className="card calculator">
           <div className="entry">
             <div className="line">
-              <h2>
-                <Wallet className="wallet" size={22} />
-                Your salary
-              </h2>
+              <h2>Your salary</h2>
               <div className="toggle" role="group" aria-label="Pay period">
                 {[1, 12].map((p) => (
                   <button
@@ -321,7 +378,7 @@ export function App({ url }: { url: URL }) {
             </div>
             <div className="fields">
               <div>
-                <span className="label">Country or region</span>
+                <span className="label">Location</span>
                 <button
                   className="field country-field"
                   aria-label={'Your country, ' + fullName(home)}
@@ -365,7 +422,12 @@ export function App({ url }: { url: URL }) {
           </div>
           <div className="summary">
             <div>
-              <button className="net-label" onClick={() => setPanel('help')}>
+              <button
+                className="net-label"
+                disabled={!valid}
+                title="View your tax breakdown"
+                onClick={() => setPanel('breakdown')}
+              >
                 {home.model === 'manual'
                   ? 'Custom tax · ' + home.customRate + '%'
                   : 'Estimated take-home'}{' '}
@@ -378,26 +440,37 @@ export function App({ url }: { url: URL }) {
               <div className="deductions">
                 {valid ? (
                   <>
-                    <b>{money(home, (annual - take) / period)}</b> in taxes &amp; contributions
+                    {money(home, (annual - take) / period)} deducted ·{' '}
+                    {percent((1 - take / annual) * 100)} effective rate
                   </>
                 ) : (
                   'Enter a gross salary above zero.'
                 )}
               </div>
-              {valid && parts && (
-                <div className="region-cost">
-                  {home.model === 'USA' ? 'State or DC' : 'Provincial or territorial'} income tax ·{' '}
-                  {money(home, parts.regional / period)}
-                </div>
-              )}
+              <div className="basis">
+                {home.model !== 'manual' && 'Tax year '}
+                {taxYear(home)}
+                {home.model === 'USA' &&
+                  (home.id.split('-').length === 3 ? ' · Includes city tax' : ' · Excludes local tax')}
+              </div>
             </div>
-            <Ring value={valid ? (100 * take) / annual : 0} />
           </div>
         </section>
         <section aria-label="Salary comparison">
           <div className="line toolbar">
             <h2>
-              Equivalent salaries <span className="count">{selected.length}</span>
+              Equivalent salaries{' '}
+              {valid && !!rows.length && (
+                <button
+                  aria-label="Sort results"
+                  className="sort-mobile"
+                  aria-expanded={sorting}
+                  onClick={() => setSorting(!sorting)}
+                >
+                  <ArrowUpDown size={15} />
+                  Sort
+                </button>
+              )}
             </h2>
             <div className="actions">
               <DisplayCurrency {...{ home, local, setLocal }} />
@@ -410,16 +483,16 @@ export function App({ url }: { url: URL }) {
           <div className="card results">
             {valid && rows.length ? (
               <>
-                <div className="row head">
+                <div className={'row head' + (sorting ? ' open' : '')}>
                   <div>{sortButton('country', 'Location')}</div>
                   <div>{sortButton('gross', 'Gross salary needed')}</div>
-                  <div>Take-home pay</div>
-                  <div>{sortButton('tax', 'Tax rate')}</div>
-                  <div>{sortButton('difference', 'vs. ' + shortName + ' salary')}</div>
+
+                  <div>{sortButton('tax', 'Effective tax')}</div>
+                  <div>{sortButton('difference', 'vs. ' + shortName)}</div>
                   <div />
                 </div>
                 {rows.map((row) => {
-                  const { dest, required, take, rate, difference, fx } = row
+                  const { dest, required, rate, difference, fx } = row
                   const shown = local ? dest : home,
                     divisor = period * (local ? 1 : fx)
                   return (
@@ -435,11 +508,8 @@ export function App({ url }: { url: URL }) {
                         </strong>
                         <small>{shown.currency}</small>
                       </span>
-                      <span className="take">{money(shown, take / divisor)}</span>
                       <span className="tax">
-                        <span className="bar">
-                          <span style={{ width: rate + '%' }} />
-                        </span>
+                        <span className="mobile-label">Tax </span>
                         {percent(rate)}
                       </span>
                       <span className="delta">
@@ -475,8 +545,17 @@ export function App({ url }: { url: URL }) {
               changes.
             </p>
           )}
+          {staleTax.length > 0 && (
+            <p className="warning">
+              Earlier tax year for {staleTax.map(fullName).join(', ')}. Check current rules before
+              relying on these estimates.
+            </p>
+          )}
+          {staleFx && <p className="warning">Some exchange rates are more than a week old.</p>}
           <footer>
-            <Note>2025 tax estimates · Single, no children</Note>
+            <button onClick={() => setPanel('help')}>
+              <Note>Single, no children · Tax sources</Note>
+            </button>
             {dates && (
               <span>
                 {rates === fallback ? 'Saved exchange rates' : 'Exchange rates'} · {dates}
@@ -499,6 +578,25 @@ export function App({ url }: { url: URL }) {
                 }
               : undefined
           }
+        />
+      )}
+      {panel === 'breakdown' && (
+        <Detail
+          home={home}
+          period={period}
+          gross={annual}
+          close={close}
+          row={{
+            dest: home,
+            required: annual,
+            converted: annual,
+            take,
+            rate: 100 * (1 - take / annual),
+            fx: 1,
+            difference: 0,
+            projected,
+          }}
+          edit={() => setPanel('home')}
         />
       )}
       {panel === 'help' && <Method close={close} />}
