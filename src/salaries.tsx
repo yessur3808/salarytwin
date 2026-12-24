@@ -108,13 +108,14 @@ export function SalaryFields({
         </button>
       </div>
       <label>
-        <span className="label">Gross salary</span>
+        <span className="label">Gross salary per {period === 12 ? 'month' : 'year'}</span>
         <span className="field pay">
           <span>{home.symbol}</span>
           <input
             type="text"
             inputMode="decimal"
             aria-label={number ? 'Salary ' + number + ' gross salary' : 'Gross salary'}
+            aria-description={period === 12 ? 'Per month' : 'Per year'}
             autoFocus={focus}
             placeholder="0"
             value={draft ?? (annual ? salaryText(annual / period) : '')}

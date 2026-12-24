@@ -649,6 +649,23 @@ export function Detail({
           {dest.currency} / {term}
         </span>
       </div>
+      {period === 12 && (
+        <p>
+          {money(dest, required)} {dest.currency} gross per year
+        </p>
+      )}
+      {us && row.incomeRate !== undefined && (
+        <p className="tax-split">
+          {row.payrollOnly
+            ? 'Federal and ' +
+              (dest.id === 'US-DC' ? 'DC' : 'state') +
+              ' income tax are both zero at this salary. Only payroll deductions apply.'
+            : 'Income tax ' +
+              percent(row.incomeRate) +
+              ' · Payroll ' +
+              percent((100 * (us.fica + us.payroll)) / required)}
+        </p>
+      )}
       <dl>
         {remove && (
           <>
@@ -707,7 +724,11 @@ export function Detail({
             )}
             <div>
               <dt>
-                {dest.model === 'USA' ? jurisdiction + ' payroll deductions' : 'Payroll deductions'}
+                {dest.id === 'US-CA'
+                  ? 'California disability insurance'
+                  : dest.model === 'USA'
+                    ? jurisdiction + ' payroll deductions'
+                    : 'Payroll deductions'}
               </dt>
               <dd>{local(parts.payroll)}</dd>
             </div>

@@ -339,11 +339,16 @@ function salaryResult(
   const parts = regionalTaxes(dest, required, settings)
   const monthly = settings.byPlace[dest.id]?.monthly ?? 0
   const extra = monthly ? Math.min(monthly * 12, afterTaxes(dest, required, settings)) : 0
+  const us = parts && 'fica' in parts ? parts : null
+  const incomeRate =
+    us && required ? (100 * (us.income + us.regional + us.city + us.local)) / required : undefined
   return {
     dest,
     required,
     converted,
     parts,
+    incomeRate,
+    payrollOnly: incomeRate === 0 && !us?.contribution && !extra,
     household: settings.household,
     monthly,
     extra,

@@ -18,6 +18,8 @@ The app processes coordinates on the device and does not save or transmit them. 
 
 ## Compare salaries and convert currency
 
+The international calculator starts the Hong Kong example in monthly pay. Other examples start in yearly pay. The field label shows the input period, and the amount below shows the equivalent in the other period. Switching periods preserves annual pay. If a yearly entry produces a US comparison with only payroll deductions, you can apply the same number as monthly pay in one click. US results show the income tax share separately from total deductions. Both percentages use gross pay as the denominator.
+
 Select **Add salary** to compare up to five salaries including your current one. Each additional salary starts in your current location. You can change it independently, including to another state or city. The calculator applies each location’s deductions and shows the take-home difference in your current currency. **Yearly** and **Monthly** apply to all salaries. **Make current** swaps that salary with the first one and recalculates the destination table.
 
 **Convert currency** shows current gross and take-home pay at the selected reference rate. The destination table answers a separate question about what you would need to earn after local taxes. Shared links include all entered salaries, locations and their tax settings, the selected currency and the pay period. Rates can change between visits.

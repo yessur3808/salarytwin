@@ -197,8 +197,16 @@ export function App({ url }: { url: URL }) {
     },
   )
   const [selected, setSelected] = useState(initialDestinations)
-  const [annual, setAnnual] = useState(initialGross)
-  const [period, setPeriod] = useState(initialPeriod)
+  // Localize only the untouched example. Edited pay and shared links always
+  // keep the annual amount, even if the user changes countries afterwards.
+  const [pay, setPay] = useState(
+    page.slug || params.has('gross') || params.has('period') || params.has('offer')
+      ? { annual: initialGross, period: initialPeriod }
+      : null,
+  )
+  const period = pay?.period ?? (home.id === 'HK' ? 12 : 1)
+  const annual = pay?.annual ?? page.gross * period
+  const setAnnual = (amount: number) => setPay({ annual: amount, period })
   const [offers, setOffers] = useState(() =>
     readOffers(params).map((offer, id) => ({ ...offer, id, added: false })),
   )
@@ -461,7 +469,11 @@ export function App({ url }: { url: URL }) {
               <h2>{offers.length ? 'Current salary' : 'Your salary'}</h2>
               <div className="toggle" role="group" aria-label="Pay period">
                 {[1, 12].map((p) => (
-                  <button key={p} aria-pressed={period === p} onClick={() => setPeriod(p)}>
+                  <button
+                    key={p}
+                    aria-pressed={period === p}
+                    onClick={() => setPay({ annual, period: p })}
+                  >
                     {p === 1 ? 'Yearly' : 'Monthly'}
                   </button>
                 ))}
@@ -471,9 +483,25 @@ export function App({ url }: { url: URL }) {
               {...{ home, annual, period, setAnnual, location }}
               pick={() => setPanel('home')}
             />
-            <button className="settings-open" onClick={() => setPanel('settings')}>
-              <SlidersHorizontal size={15} /> Tax settings{personal && ' · Adjusted'}
-            </button>
+            <div className="pay-context">
+              <button className="settings-open" onClick={() => setPanel('settings')}>
+                <SlidersHorizontal size={15} /> Tax settings{personal && ' · Adjusted'}
+              </button>
+              {valid && (
+                <span>
+                  {home.currency} {salaryText(period === 12 ? annual : annual / 12)} /{' '}
+                  {period === 12 ? 'year' : 'month'}
+                </span>
+              )}
+            </div>
+            {period === 1 && valid && annual < 1e12 && rows.some((row) => row.payrollOnly) && (
+              <p className="location-note">
+                Entered monthly pay?{' '}
+                <button onClick={() => setPay({ annual: annual * 12, period: 12 })}>
+                  Use {home.currency} {salaryText(annual)} per month
+                </button>
+              </p>
+            )}
             {usProfile && <p className="profile-note">{assumptions}</p>}
             {location.alternative && (
               <p className="location-note">
@@ -509,8 +537,7 @@ export function App({ url }: { url: URL }) {
               <div className="deductions">
                 {valid ? (
                   <>
-                    {money(home, (annual - take) / period)} deducted · {percent(current.rate)} effective
-                    rate
+                    {money(home, (annual - take) / period)} deducted · {percent(current.rate)} of gross
                   </>
                 ) : (
                   'Enter a gross salary above zero.'
@@ -555,6 +582,7 @@ export function App({ url }: { url: URL }) {
               disabled={offers.length >= maxSalaries - 1}
               onClick={() => {
                 const id = nextId.current++
+                setPay({ annual, period })
                 setOffers([...offers, { id, country: home, annual: 0, added: true }])
               }}
             >
@@ -617,7 +645,7 @@ export function App({ url }: { url: URL }) {
                   <div>{sortButton('country', 'Location')}</div>
                   <div>{sortButton('gross', 'Gross salary needed')}</div>
 
-                  <div>{sortButton('tax', personal ? 'Deductions' : 'Effective tax')}</div>
+                  <div>{sortButton('tax', 'Deductions')}</div>
                   <div>{sortButton('difference', 'vs. ' + shortName)}</div>
                   <div />
                 </div>
@@ -636,11 +664,18 @@ export function App({ url }: { url: URL }) {
                           {money(shown, required / divisor)}
                           {row.projected ? '*' : ''}
                         </strong>
-                        <small>{shown.currency}</small>
+                        <small>
+                          {shown.currency} / {period === 12 ? 'mo' : 'yr'}
+                        </small>
                       </span>
                       <span className="tax">
-                        <span className="mobile-label">{personal ? 'Deducted ' : 'Tax '}</span>
+                        <span className="mobile-label">Deducted </span>
                         {percent(rate)}
+                        {row.incomeRate !== undefined && (
+                          <small>
+                            {row.payrollOnly ? 'Payroll only' : percent(row.incomeRate) + ' income tax'}
+                          </small>
+                        )}
                       </span>
                       <span className="delta">
                         <span className="vs">vs. {shortName}</span>

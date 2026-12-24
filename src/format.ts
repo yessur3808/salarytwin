@@ -9,7 +9,8 @@ export function money(c: Country, n: number) {
 export function salaryText(n: number) {
   return decimal.format(n)
 }
-export const percent = (n: number) => n.toFixed(1) + '%'
+const percentage = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 2 })
+export const percent = (n: number) => percentage.format(n) + '%'
 export function normalize(value: string) {
   const clean = value.replace(/[,\s]/g, '')
   if (!/^\d{0,12}(\.\d{0,2})?$/.test(clean)) return null

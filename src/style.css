@@ -464,6 +464,15 @@ small,
 .tax {
   color: var(--muted);
 }
+.tax small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+}
+dialog .tax-split {
+  color: var(--ink);
+  margin-top: 5px;
+}
 .difference {
   display: inline-flex;
   font-weight: 550;
@@ -1325,7 +1334,7 @@ a.brand {
   font-size: 12px;
   color: var(--blue);
   padding: 8px 4px;
-  margin: -8px -4px;
+  margin: -8px 0;
 }
 .locate:hover {
   text-decoration: underline;
@@ -1349,12 +1358,22 @@ a.brand {
     width: 34px;
   }
 }
+.pay-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  margin: 8px 0 -8px;
+  overflow-wrap: anywhere;
+}
 .settings-open {
   display: flex;
   align-items: center;
   gap: 6px;
   min-height: 36px;
-  margin: 8px 0 -8px;
   font-size: 13px;
   font-weight: 550;
   color: var(--blue);

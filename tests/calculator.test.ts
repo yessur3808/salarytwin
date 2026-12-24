@@ -11,7 +11,7 @@ import {
   net,
   outside,
 } from '../src/finance.ts'
-import { normalize } from '../src/format.ts'
+import { normalize, percent } from '../src/format.ts'
 import tables from '../src/data/oecd.json' with { type: 'json' }
 
 function near(actual: number, expected: number) {
@@ -34,6 +34,33 @@ test('Singapore relief, Hong Kong MPF and 2026/27 allowance, UAE expat', () => {
   near(net(byId.get('HK')!, 350000), 350000 - 17500 - 14250)
   near(grossFor(byId.get('HK')!, 84000), 84000)
   near(grossFor(byId.get('AE')!, 123456), 123456)
+})
+
+test('Monthly HKD and annual HKD produce different California income and payroll shares', () => {
+  const hk = byId.get('HK')!
+  const ca = byId.get('US-CA')!
+  // Fix both FX quotes so a weekly refresh cannot change the expected bracket.
+  const rates = {
+    ...fallback,
+    HKD: { ...fallback.HKD, rate: 8.3813 },
+    USD: { ...fallback.USD, rate: 1.0688 },
+  }
+  const annual = compare(hk, 65000, ca, rates)
+  assert.equal(annual.payrollOnly, true)
+  assert.equal(annual.incomeRate, 0)
+  assert.equal(percent(annual.rate), '8.95%')
+  const monthly = compare(hk, 65000 * 12, ca, rates)
+  near(net(hk, 780000), 780000 - 18000 - 86890)
+  assert.equal(monthly.required.toFixed(2), '121967.49')
+  assert.ok(monthly.parts && 'fica' in monthly.parts)
+  near(monthly.parts.income, 17966 + (monthly.required - 16100 - 105700) * 0.24)
+  const caTax = 3310.88 + (monthly.required - 5900 - 75197) * 0.093 - 158
+  assert.equal(monthly.parts.regional.toFixed(2), caTax.toFixed(2))
+  near(monthly.parts.fica, monthly.required * 0.0765)
+  near(monthly.parts.payroll, monthly.required * 0.013)
+  assert.equal(monthly.payrollOnly, false)
+  assert.equal(percent(monthly.incomeRate!), '20.46%')
+  assert.equal(percent(monthly.rate), '29.41%')
 })
 
 test('OECD values match all 201 observations per country using a table', () => {
