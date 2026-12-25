@@ -1,5 +1,5 @@
 import { egyptGross, egyptTaxes } from './egypt.ts'
-import { defaults, type TaxSettings } from './tax-settings.ts'
+import { defaults, families, familyDetails, hkRentDeduction, type TaxSettings } from './tax-settings.ts'
 import rules from './data/rules.json' with { type: 'json' }
 import years from './data/years.json' with { type: 'json' }
 import { cities, coverage, regions, tax, usTaxes, usGross, canadaTaxes } from './regions.ts'
@@ -211,10 +211,15 @@ function uk(g: number, scottish: boolean) {
     ])
   )
 }
-function singapore(g: number) {
+function singaporeRelief(settings: TaxSettings) {
+  const { married, children } = familyDetails(settings)
+  return 1000 + (married ? 2000 : 0) + children * 4000
+}
+function singapore(g: number, settings: TaxSettings) {
+  const relief = singaporeRelief(settings)
   return (
     g -
-    tax(g - 1000, [
+    tax(g - relief, [
       [20000, 2],
       [30000, 3.5],
       [40000, 7],
@@ -230,24 +235,30 @@ function singapore(g: number) {
     ])
   )
 }
-function hongKong(g: number) {
+function hongKong(g: number, settings: TaxSettings) {
+  const { married, children } = familyDetails(settings)
+  // A qualifying single parent gets the basic and single-parent allowances.
+  const allowance = (married ? 290000 : 145000 + (children ? 145000 : 0)) + children * 140000
   const mpf = g < 85200 ? 0 : Math.min(g * 0.05, 18000)
   const earnings = g - mpf
-  const progressive = tax(earnings - 145000, [
+  const rent = hkRentDeduction(settings)
+  const income = earnings - rent
+  const progressive = tax(income - allowance, [
     [0, 2],
     [50000, 6],
     [100000, 10],
     [150000, 14],
     [200000, 17],
   ])
-  const standard = tax(earnings, [
+  const standard = tax(income, [
     [0, 15],
     [5000000, 16],
   ])
-  return earnings - Math.min(progressive, standard)
+  const liability = Math.min(progressive, standard)
+  return { net: earnings - liability, mpf, allowance, rent, liability, standard: standard < progressive }
 }
 
-function table(c: Country) {
+function table(c: Country, settings = defaults) {
   const key = c.model
   if (
     key === 'USA' ||
@@ -260,7 +271,26 @@ function table(c: Country) {
     key === 'HKG'
   )
     return null
-  return tables[key]
+  const curve = tables[key]
+  const { family } = settings
+  // OECD publishes zero- and two-child profiles only. Never infer a partial credit.
+  if (!family || family === 'single' || family === 'head1') return curve
+  return { wage: curve.wage, net: curve[family === 'joint1' ? 'joint0' : family] }
+}
+
+export function familyLimits(places: Country[], settings: TaxSettings) {
+  if (!settings.family || settings.family === 'single') return ''
+  const names = (list: Country[]) => [...new Set(list.map((c) => c.name))].join(', ')
+  const fixed = names(places.filter((c) => ['CAN', 'GBR', 'EGY', 'ARE'].includes(c.model)))
+  const childless = familyDetails(settings).children === 1 && names(places.filter((c) => table(c)))
+  return [
+    childless &&
+      'No child adjustment for ' + childless + '. The OECD only reports zero or two children.',
+    fixed && 'No household adjustment for ' + fixed + '.',
+    places.some((c) => c.model === 'manual') && 'Custom rates stay fixed.',
+  ]
+    .filter(Boolean)
+    .join(' ')
 }
 
 export function outside(c: Country, gross: number) {
@@ -286,15 +316,15 @@ function afterTaxes(c: Country, g: number, settings: TaxSettings): number {
     case 'USA':
       return regionalTaxes(c, g, settings)!.net
     case 'SGP':
-      return singapore(g)
+      return singapore(g, settings)
     case 'ARE':
       return g
     case 'EGY':
       return egyptTaxes(g).net
     case 'HKG':
-      return hongKong(g)
+      return hongKong(g, settings).net
   }
-  const { wage, net: a } = tables[c.model]
+  const { wage, net: a } = table(c, settings)!
   const i = (g / wage) * 100 - 50
   if (i <= 0) return (g * a[0]) / (wage * 0.5)
   if (i >= 200) return a[200] + ((i - 200) * (a[200] - a[190])) / 10
@@ -308,7 +338,7 @@ export function grossFor(c: Country, target: number, settings = defaults) {
   if (c.model === 'USA') return usGross(c.id.slice(3), target, settings)
   if (c.model === 'EGY') return egyptGross(target)
   if (c.model === 'manual') return target / net(c, 1)
-  const t = table(c)
+  const t = table(c, settings)
   if (t) {
     // Search left to right. Tax credits can create more than one solution.
     const { wage, net: a } = t
@@ -322,7 +352,7 @@ export function grossFor(c: Country, target: number, settings = defaults) {
     hi = target * 3
   for (let i = 0; i < 60; i++) {
     const mid = (lo + hi) / 2
-    if (net(c, mid) < target) lo = mid
+    if (afterTaxes(c, mid, settings) < target) lo = mid
     else hi = mid
   }
   return hi
@@ -358,6 +388,12 @@ function salaryResult(
     incomeRate,
     payrollOnly: incomeRate === 0 && !us?.contribution && !extra,
     household: settings.household,
+    hk: dest.model === 'HKG' ? hongKong(required, settings) : null,
+    sgRelief: dest.model === 'SGP' ? singaporeRelief(settings) : 0,
+    familyNote:
+      dest.model !== 'USA' && settings.family && settings.family !== 'single'
+        ? familyLimits([dest], settings) || families[settings.family] + ' · One earner'
+        : '',
     monthly,
     extra,
     fx,

@@ -35,7 +35,9 @@ def read(key, url):
     return data
 
 
-def series(name, code):
+def series(measure, household, wage=""):
+    code = f".{measure}.XDC.{household}.{wage}._Z.A"
+    name = "gross" if measure == "GWE" else f"{measure}-{household}-"
     offset = 0
     while True:
         url = dataset + code + f"?observations=1&limit=1000&offset={offset}"
@@ -43,7 +45,9 @@ def series(name, code):
         assert page["offset"] == offset and page["docs"]
         for doc in page["docs"]:
             dim = doc["dimensions"]
-            assert dim["HOUSEHOLD_TYPE"] == "S_C0" and dim["UNIT_MEASURE"] == "XDC"
+            assert dim["HOUSEHOLD_TYPE"] == household and dim["UNIT_MEASURE"] == "XDC"
+            assert dim["MEASURE"] == measure and dim["INCOME_SPOUSE"] == "_Z"
+            assert dim["FREQ"] == "A" and dim["INCOME_PRINCIPAL"].startswith("AW")
             for year, value in zip(doc["period"], doc["value"], strict=True):
                 if isinstance(value, (int, float)) and math.isfinite(value):
                     yield (
@@ -59,31 +63,60 @@ def series(name, code):
 
 previous = json.loads((out / "oecd.json").read_text())
 years = json.loads((out / "years.json").read_text())
+profiles = {"net": "S_C0", "joint0": "C_C0", "joint2": "C_C2", "head2": "S_C2"}
 curves = {}
-for country, pct, year, wage in series("gross", ".GWE.XDC.S_C0.AW100._Z.A"):
+for country, pct, year, wage in series("GWE", "S_C0", "AW100"):
     if country in previous and years[country] <= year <= today.year:
         assert pct == 100 and wage > 0
-        curves[country, year] = dict(wage=wage, net=[None] * 201)
-for country, pct, year, net in series("net", ".NWE.XDC.S_C0.._Z.A"):
-    if (country, year) in curves and 50 <= pct <= 250:
-        table = curves[country, year]
-        assert table["net"][pct - 50] is None
-        table["net"][pct - 50] = round(net, 2)
+        curves[country, year] = {"wage": wage}
+
+# Use only pairs of observations for the same household, year and wage.
+# OECD net earnings include cash transfers, which are outside payroll.
+for profile, household in profiles.items():
+    for measure in ("NWE", "CB"):
+        for country, pct, year, amount in series(measure, household):
+            table = curves.get((country, year))
+            if table is None or not 50 <= pct <= 250:
+                continue
+            key = (profile, measure)
+            if key not in table:
+                table[key] = [None] * 201
+            assert table[key][pct - 50] is None
+            table[key][pct - 50] = amount
+
+
+def complete(table):
+    return all(
+        (profile, measure) in table and None not in table[profile, measure]
+        for profile in profiles
+        for measure in ("NWE", "CB")
+    )
+
 
 tables = {}
 for country, old in previous.items():
-    year = max(
-        y for (c, y), t in curves.items() if c == country and None not in t["net"]
-    )
-    table = curves[country, year]
-    for i, net in enumerate(table["net"]):
-        gross = table["wage"] * (50 + i) / 100
-        assert 0 < net <= gross + 0.01, (country, year, i)
-        # Stop on large changes in effective deductions or possible currency redenominations.
-        old_share = old["net"][i] / (old["wage"] * (50 + i) / 100)
-        assert abs(net / gross - old_share) < 0.1, (country, year, i)
-    assert table["net"][-1] > table["net"][-11]
-    assert 0.5 < table["wage"] / old["wage"] < 2
+    valid = [y for (c, y), t in curves.items() if c == country and complete(t)]
+    assert valid, f"Missing complete household data for {country}"
+    year = max(valid)
+    raw = curves[country, year]
+    wage = raw["wage"]
+    assert 0.5 < wage / old["wage"] < 2
+    table = {"wage": wage}
+    for profile in profiles:
+        pay = []
+        for i, (earnings, benefits) in enumerate(
+            zip(raw[profile, "NWE"], raw[profile, "CB"], strict=True)
+        ):
+            gross = wage * (50 + i) / 100
+            # Don't present a net subsidy as negative payroll deductions.
+            assert benefits >= 0 and 0 < earnings - benefits <= gross * 1.5
+            net = round(min(earnings - benefits, gross), 2)
+            if profile in old:
+                old_share = old[profile][i] / (old["wage"] * (50 + i) / 100)
+                assert abs(net / gross - old_share) < 0.1, (country, profile, year, i)
+            pay.append(net)
+        assert 0 < pay[-1] - pay[-11] <= wage * 0.1 + 0.01, (country, profile)
+        table[profile] = pay
     years[country], tables[country] = year, table
 
 rates = json.loads((out / "rates.json").read_text())

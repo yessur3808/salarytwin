@@ -23,7 +23,7 @@ import {
   type Rates,
 } from './finance.ts'
 import { money, percent } from './format.ts'
-import type { TaxSettings } from './tax-settings.ts'
+import { familyDetails, type TaxSettings } from './tax-settings.ts'
 import { WorldMap } from './world-map.tsx'
 import {
   budget,
@@ -871,6 +871,10 @@ export function Explore({
               )}
               <p className="xp-fine">
                 * Projection outside the OECD salary range. Estimates use your tax settings.{' '}
+                {settings.family &&
+                  settings.family !== 'single' &&
+                  'Household adjustments exclude Canada, Egypt, the UK, the UAE and custom rates. '}
+                {familyDetails(settings).children === 1 && 'OECD estimates omit one-child relief. '}
                 {rows.some((r) => needsReview(r.dest, today)) && 'Some tax models use earlier years. '}
                 Add a location to Compare for its assumptions and sources.
               </p>

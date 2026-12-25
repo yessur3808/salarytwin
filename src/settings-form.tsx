@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Modal } from './components.tsx'
-import { fullName, type Country } from './finance.ts'
+import { familyLimits, fullName, type Country } from './finance.ts'
 import {
   canAddLocal,
   defaults,
+  families,
   households,
   noAdjustment,
   type Household,
@@ -25,8 +26,9 @@ export function SettingsForm({
   const [reset, setReset] = useState(0)
   const [place, setPlace] = useState(places[0])
   const hasUS = places.some((c) => c.model === 'USA')
+  const limits = familyLimits(places, draft)
   const values = draft.byPlace[place.id] ?? noAdjustment
-  function update(key: 'monthly' | 'local', value: number) {
+  function update(key: 'monthly' | 'local' | 'rent', value: number) {
     const byPlace = { ...draft.byPlace, [place.id]: { ...values, [key]: value } }
     setDraft({ ...draft, byPlace })
   }
@@ -39,6 +41,32 @@ export function SettingsForm({
           apply(draft)
         }}
       >
+        <label>
+          <span className="label">Household</span>
+          <select
+            className="field"
+            value={draft.family ?? 'single'}
+            onChange={(e) => {
+              const family = e.target.value as Household
+              setDraft({ ...draft, family, household: family })
+            }}
+          >
+            {Object.entries(families).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p>
+          Taxes update with your salary. We assume one earner, no spouse income and eligible school-age
+          children.
+        </p>
+        {limits && (
+          <p role="status" className="limits">
+            {limits}
+          </p>
+        )}
         {hasUS && (
           <>
             <h3>All US estimates</h3>
@@ -57,8 +85,8 @@ export function SettingsForm({
               </select>
             </label>
             <p>
-              One earner, age 35, using the standard deduction. Joint returns assume zero spouse income.
-              Children are ages 8 and 10. Refundable credits are excluded.
+              This follows your household unless you change it here. We assume age 35 and the standard
+              deduction. Children are ages 8 and 10. Refundable credits are excluded.
             </p>
             <label>
               <span className="label">Traditional 401(k) · % of gross salary</span>
@@ -74,7 +102,7 @@ export function SettingsForm({
                 onChange={(e) => setDraft({ ...draft, retirement: Number(e.target.value) })}
               />
             </label>
-            <p>Up to $24,500 per year. Other countries keep their default household assumptions.</p>
+            <p>Up to $24,500 per year.</p>
           </>
         )}
         <h3>By location</h3>
@@ -90,11 +118,38 @@ export function SettingsForm({
             {places.map((c) => (
               <option key={c.id} value={c.id}>
                 {fullName(c)}
-                {draft.byPlace[c.id]?.local || draft.byPlace[c.id]?.monthly ? ' · Adjusted' : ''}
+                {draft.byPlace[c.id]?.local || draft.byPlace[c.id]?.monthly || draft.byPlace[c.id]?.rent
+                  ? ' · Adjusted'
+                  : ''}
               </option>
             ))}
           </select>
         </label>
+        {place.model === 'HKG' && (
+          <>
+            <label>
+              <span className="label">Qualifying monthly rent · HKD</span>
+              <input
+                className="field"
+                type="number"
+                min="0"
+                max="1000000000"
+                step="0.01"
+                placeholder="0"
+                key={reset + 'rent'}
+                defaultValue={values.rent || ''}
+                onChange={(e) => update('rent', Number(e.target.value))}
+              />
+            </label>
+            <p>
+              For eligible full-year sole tenants only. Up to HK$100,000 a year reduces taxable income.
+              Take-home is before rent.{' '}
+              <a href="https://www.ird.gov.hk/eng/tax/drd.htm" target="_blank" rel="noreferrer">
+                Check eligibility
+              </a>
+            </p>
+          </>
+        )}
         {canAddLocal(place) && (
           <label>
             <span className="label">Extra city or county tax · % of gross salary</span>

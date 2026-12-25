@@ -1,7 +1,7 @@
 import { Explore } from './explorer.tsx'
 import site from '../site.json'
 import { SettingsForm } from './settings-form.tsx'
-import { households, readSettings, writeSettings } from './tax-settings.ts'
+import { families, households, readSettings, writeSettings } from './tax-settings.ts'
 import { Guide } from './guide.tsx'
 import { pages } from './pages.ts'
 import { useEffect, useRef, useState } from 'react'
@@ -29,6 +29,7 @@ import {
   byId,
   compare,
   countryCode,
+  familyLimits,
   fullName,
   taxYear,
   needsReview,
@@ -248,15 +249,21 @@ export function App({ url }: { url: URL }) {
   // Offers with different manual rates can still share one location's deductions.
   const settingsPlaces = [...new Map(places.map((c) => [c.id, c])).values()]
   const adjusted = settingsPlaces.filter(
-    (c) => settings.byPlace[c.id]?.monthly || settings.byPlace[c.id]?.local,
+    (c) =>
+      settings.byPlace[c.id]?.monthly || settings.byPlace[c.id]?.local || settings.byPlace[c.id]?.rent,
   )
   const usProfile = hasUS && (settings.household !== 'single' || settings.retirement > 0)
-  const personal = adjusted.length > 0 || usProfile
-  const assumptions = hasUS
-    ? 'US · ' +
-      households[settings.household] +
-      (settings.retirement ? ' · ' + settings.retirement + '% 401(k)' : '')
-    : 'Single, no children'
+  const family = settings.family ?? 'single'
+  const personal = adjusted.length > 0 || usProfile || family !== 'single'
+  const assumptions = [
+    (!hasUS || settings.household === family || settingsPlaces.some((c) => c.model !== 'USA')) &&
+      families[family],
+    hasUS && settings.household !== family && 'US · ' + households[settings.household],
+    hasUS && settings.retirement > 0 && settings.retirement + '% 401(k)',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const limits = familyLimits(settingsPlaces, settings)
   const allCurrencies = places.map((c) => c.currency)
   if (conversion) allCurrencies.push(conversion)
   const usesFx = allCurrencies.some((code) => code !== home.currency)
@@ -402,15 +409,13 @@ export function App({ url }: { url: URL }) {
           ? ' (≈ ' + money(home, r.converted / period) + ' ' + home.currency + ')'
           : ''),
     ),
-    assumptions +
-      (hasUS
-        ? '. One US earner. Other automatic estimates assume a single employee without children.'
-        : ''),
+    assumptions + ' · One earner' + (limits ? '. ' + limits : ''),
     ...adjusted.map((c) => {
-      const { local, monthly } = settings.byPlace[c.id]
+      const { local, monthly, rent } = settings.byPlace[c.id]
       return [
         fullName(c),
         local && local + '% additional local tax',
+        rent && rent + ' HKD qualifying monthly rent',
         monthly && monthly + ' ' + c.currency + ' monthly after-tax deductions',
       ]
         .filter(Boolean)
@@ -513,7 +518,12 @@ export function App({ url }: { url: URL }) {
                 </button>
               </p>
             )}
-            {usProfile && <p className="profile-note">{assumptions}</p>}
+            {(usProfile || family !== 'single') && (
+              <p className="profile-note">
+                {assumptions}
+                {limits && <span>{limits}</span>}
+              </p>
+            )}
             {location.alternative && (
               <p className="location-note">
                 Your time zone suggests {location.alternative.name}.{' '}
@@ -558,6 +568,7 @@ export function App({ url }: { url: URL }) {
                 <Deductions row={current} period={period} />
                 {home.model !== 'manual' && 'Tax year '}
                 {taxYear(home)}
+                {current.hk && current.hk.rent > 0 && ' · Includes rent tax relief'}
                 {home.model === 'USA' &&
                   (settings.byPlace[home.id]?.local
                     ? ' · Includes added local tax'

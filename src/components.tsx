@@ -516,14 +516,16 @@ export function MethodContent() {
         </Source>{' '}
         from{' '}
         <Source href="https://db.nomics.world/OECD/DSD_TAX_WAGES_DECOMP@DF_TW_DECOMP">DBnomics</Source>.
-        Regional assumptions follow each OECD example.
+        Regional assumptions follow each OECD example. For one earner we use the matching single or
+        married household with zero or two children. For one child we use the same marital status without
+        children and flag it. We subtract reported cash benefits and cap take-home at gross pay.
       </p>
       <p>
         Below 50% of the national average wage we hold the first effective rate constant. Above 250% we
         extend the last 10 percentage points’ trend. These projections are less reliable and marked with
         an asterisk.
       </p>
-      <p>Separate calculations apply to six countries and territories for 2026 or 2026/27.</p>
+      <p>Separate calculations apply to seven countries and territories for 2026 or 2026/27.</p>
       <ul>
         <li>
           <Source href={sources.USA!}>United States</Source> uses one earner aged 35. We combine federal
@@ -549,8 +551,8 @@ export function MethodContent() {
           <Source href="https://www.irs.gov/credits-deductions/individuals/child-tax-credit-and-credit-for-other-dependents">
             child tax credit
           </Source>
-          . We estimate annual liability, so actual withholding can differ. Other countries retain the
-          single-employee assumption.
+          . We estimate annual liability, so actual withholding can differ. Canada, the UK, Egypt and the
+          UAE use the same estimates for all households.
         </li>
         <li>
           A traditional{' '}
@@ -576,7 +578,15 @@ export function MethodContent() {
         </li>
         <li>
           <Source href={sources.SGP!}>Singapore</Source> assumes a foreign tax resident under 55 with
-          S$1,000 earned income relief and no CPF.
+          S$1,000 earned income relief and no CPF. Where eligible, we include{' '}
+          <Source href="https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-reliefs-rebates-and-deductions/tax-reliefs/spouse-relief-spouse-relief-%28disability%29">
+            S$2,000 spouse relief
+          </Source>{' '}
+          and the full{' '}
+          <Source href="https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-reliefs-rebates-and-deductions/tax-reliefs/qualifying-child-relief-%28qcr%29-child-relief-%28disability%29">
+            S$4,000 per qualifying child
+          </Source>
+          .
         </li>
         <li>
           <Source href={sources.EGY!}>Egypt</Source> uses progressive income tax, including the
@@ -588,11 +598,15 @@ export function MethodContent() {
           . It excludes additional governorate health insurance and special reliefs.
         </li>
         <li>
-          <Source href={sources.HKG!}>Hong Kong</Source> includes the basic allowance and regular{' '}
+          <Source href={sources.HKG!}>Hong Kong</Source> includes applicable personal and child
+          allowances and regular{' '}
           <Source href="https://www.mpfa.org.hk/en/mpf-system/mandatory-contributions/employees">
             MPF contributions
           </Source>{' '}
-          for 2026/27. The location lookup uses simplified{' '}
+          for 2026/27. We assume a non-earning spouse or, for single parents, sole or predominant care
+          throughout the year. We include the basic{' '}
+          <Source href="https://www.ird.gov.hk/eng/tax/drd.htm">domestic rent deduction</Source> only
+          when entered. We exclude newborn supplements. The location lookup uses simplified{' '}
           <Source href="https://data.gov.hk/en-data/dataset/hk-had-json1-hong-kong-administrative-boundaries">
             district boundaries
           </Source>{' '}
@@ -764,7 +778,19 @@ export function Detail({
             </div>
           </>
         )}
-        {!parts && !egypt && row.monthly > 0 && (
+        {row.hk && (
+          <>
+            <div>
+              <dt>Salaries tax</dt>
+              <dd>{local(row.hk.liability)}</dd>
+            </div>
+            <div>
+              <dt>Employee MPF</dt>
+              <dd>{local(row.hk.mpf)}</dd>
+            </div>
+          </>
+        )}
+        {!parts && !egypt && !row.hk && row.monthly > 0 && (
           <div>
             <dt>Taxes and contributions</dt>
             <dd>{local(Math.max(0, required - take - row.extra))}</dd>
@@ -795,6 +821,19 @@ export function Detail({
             ' Federal tax already includes a ' + money(dest, us.credit) + ' annual child tax credit.'}
         </p>
       )}
+      {row.familyNote && <p>{row.familyNote}</p>}
+      {row.hk && (
+        <p>
+          {row.hk.standard
+            ? 'The standard rate gives a lower tax bill. Personal allowances do not apply to that calculation.'
+            : 'Progressive rates with ' + money(dest, row.hk.allowance) + ' in annual allowances.'}
+          {row.hk.rent > 0 &&
+            ' Qualifying rent reduces annual taxable income by up to ' +
+              money(dest, row.hk.rent) +
+              '. Take-home is before rent.'}
+        </p>
+      )}
+      {row.sgRelief > 0 && <p>Annual tax relief of up to {money(dest, row.sgRelief)}.</p>}
       {row.extra < row.monthly * 12 - 0.001 && <p>After-tax deductions are capped at available pay.</p>}
       {dest.currency !== home.currency && (
         <p>

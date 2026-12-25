@@ -1399,6 +1399,15 @@ a.brand {
   color: var(--muted);
   margin-top: 10px;
 }
+.profile-note span {
+  display: block;
+  margin-top: 4px;
+}
+.settings .limits {
+  border-left: 3px solid var(--blue);
+  padding-left: 10px;
+  color: var(--ink);
+}
 .extra-pay {
   display: block;
   color: var(--ink);
