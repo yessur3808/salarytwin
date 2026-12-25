@@ -261,6 +261,7 @@ export function Offer({
       {panel === 'rate' && <RateForm country={country} choose={choose} close={close} />}
       {panel === 'details' && (
         <Detail
+          changeRate={choose}
           row={row}
           home={home}
           gross={annual}

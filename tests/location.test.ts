@@ -58,7 +58,7 @@ test('City boundaries take priority over states and regional lookups preserve ta
   }
   assert.equal(match(40.7128, -74.006, 300)?.id, 'US-NY-NYC')
   assert.equal(match(37.7749, -122.4194, 2000)?.id, 'US-CA')
-  assert.equal(match(19.076, 72.8777)?.model, 'manual')
+  assert.equal(match(19.076, 72.8777)?.model, 'world')
 })
 
 test('Ambiguous, missing and invalid positions do not invent a home region', () => {

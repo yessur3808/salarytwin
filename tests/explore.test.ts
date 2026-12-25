@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { budget, cityLocations, incomeStanding, incomes, mapPaths, scenarios } from '../src/explore.ts'
-import { byId, decodeCountry, exchange, fallback, groups, locations, net } from '../src/finance.ts'
+import { byId, decodeCountry, exchange, fallback, locations, net } from '../src/finance.ts'
 import { defaults } from '../src/tax-settings.ts'
 import data from '../src/data/percentiles.json' with { type: 'json' }
 
 const hk = byId.get('HK')!
 test('WID coverage, currencies, complete monotone thresholds and top-income boundaries', () => {
   const ranks = incomes(hk, 780000, fallback)
-  assert.equal(ranks.length, groups.length)
+  assert.equal(ranks.length, Object.keys(data).length)
   for (const [index, r] of ranks.entries()) {
     assert.equal(r.cuts.length, 99)
     assert.equal(r.currency, r.dest.currency)

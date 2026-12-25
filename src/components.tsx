@@ -1,3 +1,4 @@
+import { actc, atlas, worldRules } from './world-tax.ts'
 import { egyptTaxes } from './egypt.ts'
 import { households } from './tax-settings.ts'
 import stateModel from './data/state-model.json' with { type: 'json' }
@@ -5,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, ChevronLeft, Check, Copy, ExternalLink, Info, Search, X } from 'lucide-react'
 import { cities, regions, regionLabels, coverage } from './regions.ts'
 import {
+  byId,
   oecdYears,
   taxYear,
   manualCountries,
@@ -130,6 +132,16 @@ export function RateForm({
       }
       close={close}
     >
+      {country.id === 'KP' && (
+        <p>
+          North Korea formally abolished domestic taxes, but workers can still face{' '}
+          <Source href="https://apnews.com/article/fbbba05711f10bc7b24dc64a1d28cd15">
+            other charges
+          </Source>
+          . Rules for <Source href="https://nklaw.org/en/laws/292/">foreign workers</Source> differ from
+          domestic wages. Use your own payslip to estimate deductions.
+        </p>
+      )}
       <p>
         Enter the total percentage of gross pay you expect to lose to income tax and employee
         contributions.
@@ -452,6 +464,10 @@ const sources: Partial<Record<Country['model'], string>> = {
   ARE: 'https://u.ae/en/information-and-services/finance-and-investment/taxation/other-taxes',
 }
 function taxSource(country: Country) {
+  if (country.model === 'world') {
+    const source = worldRules[country.id].source
+    return source === 'actc' ? actc : source
+  }
   return (
     sources[country.model] ??
     'https://data-explorer.oecd.org/vis?df[ag]=OECD.CTP.TPS&df[id]=DSD_TAX_WAGES_DECOMP%40DF_TW_DECOMP&df[ds]=dsDisseminateFinalDMZ'
@@ -525,6 +541,21 @@ export function MethodContent() {
         extend the last 10 percentage points’ trend. These projections are less reliable and marked with
         an asterisk.
       </p>
+      <h3>Simplified estimates</h3>
+      <p>
+        For 155 additional countries and territories we use annualised salary brackets and available
+        employee contribution rates. Open a location for its source and assumptions. Local taxes, income
+        limits, credits and payroll deductions may be incomplete. These estimates use a single employee
+        unless a household adjustment is listed.
+      </p>
+      <p>
+        We adapted tax data from <Source href={actc}>AllCountryTaxCalculator</Source> and{' '}
+        <Source href={atlas}>TaxAtlas.io</Source> under{' '}
+        <Source href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</Source>. We converted
+        monthly thresholds to annual amounts, adjusted local rules and added household relief where
+        available.
+      </p>
+      <h3>Other tax calculations</h3>
       <p>Separate calculations apply to seven countries and territories for 2026 or 2026/27.</p>
       <ul>
         <li>
@@ -618,11 +649,11 @@ export function MethodContent() {
         </li>
       </ul>
       <p>
-        Where local rates vary, we label the reference city, standard rate or average used. Choose “Enter
-        a local rate” to replace the entire estimate with your own effective rate. For other countries,
-        you provide an effective tax rate. We apply this fixed percentage to gross pay. These are
-        planning estimates. Your actual pay may vary with regional taxes, residency, insurance, pensions
-        and personal deductions. Your salary is calculated in this browser.
+        Some places use a reference city, standard rate or regional average. Choose “Enter a local rate”
+        to replace the entire estimate with your own effective rate. North Korea requires your own
+        effective rate. We apply this fixed percentage to gross pay. These are planning estimates. Your
+        actual pay may vary with regional taxes, residency, insurance, pensions and personal deductions.
+        Your salary is calculated in this browser.
       </p>
     </div>
   )
@@ -634,6 +665,7 @@ export function Detail({
   gross,
   period,
   remove,
+  changeRate,
   edit,
   close,
 }: {
@@ -642,13 +674,19 @@ export function Detail({
   gross: number
   period: number
   remove?: () => void
+  changeRate: (country: Country) => void
   edit: () => void
   close: () => void
 }) {
   const { dest, required, converted, take, rate, fx } = row
+  const [custom, setCustom] = useState(false)
+  const original = byId.get(dest.id)
+  if (custom)
+    return <RateForm country={{ ...dest, model: 'manual' }} choose={changeRate} close={close} />
   const term = period === 1 ? 'year' : 'month'
   const local = (v: number) => money(dest, v / period)
   const diff = converted - gross
+  const rule = dest.model === 'world' ? worldRules[dest.id] : undefined
   const egypt = dest.model === 'EGY' ? egyptTaxes(required) : null
   const { parts } = row
   const us = parts && 'fica' in parts ? parts : null
@@ -790,7 +828,21 @@ export function Detail({
             </div>
           </>
         )}
-        {!parts && !egypt && !row.hk && row.monthly > 0 && (
+        {row.world && (
+          <>
+            <div>
+              <dt>Income tax and levies</dt>
+              <dd>{local(row.world.income)}</dd>
+            </div>
+            {rule?.payroll.length ? (
+              <div>
+                <dt>Employee contributions</dt>
+                <dd>{local(row.world.payroll)}</dd>
+              </div>
+            ) : null}
+          </>
+        )}
+        {!parts && !egypt && !row.hk && !row.world && row.monthly > 0 && (
           <div>
             <dt>Taxes and contributions</dt>
             <dd>{local(Math.max(0, required - take - row.extra))}</dd>
@@ -821,6 +873,32 @@ export function Detail({
             ' Federal tax already includes a ' + money(dest, us.credit) + ' annual child tax credit.'}
         </p>
       )}
+      {rule && row.world && (
+        <>
+          <p>
+            {rule.note} {rule.payroll.length === 0 && 'No employee contributions are included. '}Local
+            taxes, caps and individual reliefs may differ.
+          </p>
+          {row.world.family > 0 && (
+            <p>Estimated annual household allowance of {money(dest, row.world.family)}.</p>
+          )}
+          <details>
+            <summary>Annual tax brackets · {dest.currency}</summary>
+            <p>
+              Estimated taxable pay of {money(dest, row.world.taxable)} before credits. Each rate applies
+              only to the amount in its band.
+            </p>
+            <dl>
+              {rule.income.map(([start, rate]) => (
+                <div key={start}>
+                  <dt>Over {money(dest, start)}</dt>
+                  <dd>{rate}%</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        </>
+      )}
       {row.familyNote && <p>{row.familyNote}</p>}
       {row.hk && (
         <p>
@@ -849,7 +927,28 @@ export function Detail({
         {dest.model !== 'manual' && (
           <>
             {' '}
-            · <Source href={taxSource(dest)}>Tax source</Source>
+            ·{' '}
+            <Source href={taxSource(dest)}>
+              {rule?.source === 'actc' ? 'AllCountryTaxCalculator' : 'Tax source'}
+            </Source>
+            {rule?.supplement && (
+              <>
+                {' '}
+                · <Source href={rule.supplement}>Contributions</Source>
+              </>
+            )}
+            {rule?.atlas && (
+              <>
+                {' '}
+                · <Source href={'https://taxatlas.io/country/' + rule.atlas}>TaxAtlas.io</Source>
+              </>
+            )}
+            {rule?.family && rule.family.source !== rule.source && (
+              <>
+                {' '}
+                · <Source href={rule.family.source}>Household relief</Source>
+              </>
+            )}
           </>
         )}
         {city && (
@@ -873,8 +972,21 @@ export function Detail({
           Change {dest.model === 'USA' ? 'state or city' : regionLabels[countryCode(dest)].toLowerCase()}
         </button>
       )}
+      {rule && (
+        <button className="outline wide" onClick={() => setCustom(true)}>
+          Use my own tax rate
+        </button>
+      )}
+      {dest.model === 'manual' && original?.model === 'world' && (
+        <button className="outline wide" onClick={() => changeRate(original)}>
+          Restore automatic estimate
+        </button>
+      )}
       {dest.model === 'manual' && (
-        <button className="primary wide" onClick={edit}>
+        <button
+          className="primary wide"
+          onClick={original?.model === 'world' ? () => setCustom(true) : edit}
+        >
           Edit your {percent(rate)} tax rate
         </button>
       )}

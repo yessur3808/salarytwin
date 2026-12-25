@@ -3,11 +3,13 @@ import { defaults, families, familyDetails, hkRentDeduction, type TaxSettings } 
 import rules from './data/rules.json' with { type: 'json' }
 import years from './data/years.json' with { type: 'json' }
 import { cities, coverage, regions, tax, usTaxes, usGross, canadaTaxes } from './regions.ts'
+import { worldTaxes, worldGross, worldRules } from './world-tax.ts'
+import world from './data/world.json' with { type: 'json' }
 import other from './data/manual.json' with { type: 'json' }
 import tables from './data/oecd.json' with { type: 'json' }
 import snapshot from './data/rates.json' with { type: 'json' }
 
-type Model = keyof typeof tables | 'SGP' | 'ARE' | 'HKG' | 'EGY' | 'manual'
+type Model = keyof typeof tables | 'SGP' | 'ARE' | 'HKG' | 'EGY' | 'world' | 'manual'
 export type Currency = keyof typeof snapshot | 'EUR'
 export type Country = {
   id: string
@@ -62,6 +64,20 @@ const entries: [string, Model, string, Currency, string][] = [
   ['GB', 'GBR', 'United Kingdom', 'GBP', '£'],
   ['US', 'USA', 'United States', 'USD', '$'],
 ]
+const names = new Intl.DisplayNames(['en'], { type: 'region' })
+function country(id: string, currency: Currency, model: 'manual' | 'world'): Country {
+  const symbol = new Intl.NumberFormat('en', {
+    style: 'currency',
+    currency,
+    currencyDisplay: 'narrowSymbol',
+  })
+    .formatToParts(1)
+    .find((p) => p.type === 'currency')!.value
+  return { id, model, name: names.of(id)!, currency, symbol }
+}
+export const manualCountries = Object.entries(other).map(([id, currency]) =>
+  country(id, currency as Currency, 'manual'),
+)
 export const groups: Country[] = entries.map(([id, model, name, currency, symbol]) => ({
   id,
   model,
@@ -70,6 +86,8 @@ export const groups: Country[] = entries.map(([id, model, name, currency, symbol
   symbol,
   region: coverage[id],
 }))
+for (const [id, rule] of Object.entries(world))
+  groups.push(country(id, rule.currency as Currency, 'world'))
 // Regional IDs are distinct throughout selection, sorting and sharing.
 export const locations = groups.flatMap((c) =>
   regions[c.id]
@@ -84,11 +102,14 @@ function directRule(key: Model) {
   return Object.hasOwn(rules, key) ? rules[key as keyof typeof rules] : undefined
 }
 export function taxYear(c: Country) {
+  if (c.model === 'world') return (worldRules[c.id].year ?? '2026') + ' · Simplified'
   if (c.model === 'manual') return 'Custom rate'
   return directRule(c.model)?.year ?? 'OECD ' + years[c.model as keyof typeof years]
 }
 export function needsReview(c: Country, today: string) {
   if (!today || c.model === 'manual') return false
+  if (c.model === 'world')
+    return Number(today.slice(0, 4)) > Number((worldRules[c.id].year ?? '2026').slice(0, 4))
   const rule = directRule(c.model)
   if (rule) return today >= rule.expires
   return Number(today.slice(0, 4)) > years[c.model as keyof typeof years] + 1
@@ -123,20 +144,6 @@ export function regionalTaxes(
   if (c.model === 'CAN') return canadaTaxes(c.id.slice(3), gross)
   return null
 }
-const names = new Intl.DisplayNames(['en'], { type: 'region' })
-export const manualCountries: Country[] = Object.entries(other)
-  .map(([id, currency]) => {
-    const symbol = new Intl.NumberFormat('en', {
-      style: 'currency',
-      currency,
-      currencyDisplay: 'narrowSymbol',
-    })
-      .formatToParts(1)
-      .find((p) => p.type === 'currency')!.value
-    return { id, model: 'manual' as const, name: names.of(id)!, currency: currency as Currency, symbol }
-  })
-  .sort((a, b) => a.name.localeCompare(b.name))
-
 export function localCountry(base: Country, name: string): Country {
   return {
     ...base,
@@ -157,8 +164,8 @@ export function decodeCountry(code: string) {
   const [parent, ...pieces] = id.split('~')
   const place = pieces.join('~')
   const base = groups.find((c) => c.id === parent) ?? manualCountries.find((c) => c.id === parent)
-  // Shared comparisons made before Egypt had an automatic model can specify a fixed rate.
-  if (id === 'EG' && base) c = { ...base, model: 'manual' }
+  // Older comparisons can specify a fixed rate for a now-automatic country.
+  if (base && !place && (id === 'EG' || base.model === 'world')) c = { ...base, model: 'manual' }
   if (base && place) {
     try {
       const label = decodeURIComponent(place).trim()
@@ -263,6 +270,7 @@ function table(c: Country, settings = defaults) {
   if (
     key === 'USA' ||
     key === 'CAN' ||
+    key === 'world' ||
     key === 'manual' ||
     key === 'GBR' ||
     key === 'ARE' ||
@@ -281,7 +289,13 @@ function table(c: Country, settings = defaults) {
 export function familyLimits(places: Country[], settings: TaxSettings) {
   if (!settings.family || settings.family === 'single') return ''
   const names = (list: Country[]) => [...new Set(list.map((c) => c.name))].join(', ')
-  const fixed = names(places.filter((c) => ['CAN', 'GBR', 'EGY', 'ARE'].includes(c.model)))
+  const fixed = names(
+    places.filter(
+      (c) =>
+        ['CAN', 'GBR', 'EGY', 'ARE'].includes(c.model) ||
+        (c.model === 'world' && !worldRules[c.id].family),
+    ),
+  )
   const childless = familyDetails(settings).children === 1 && names(places.filter((c) => table(c)))
   return [
     childless &&
@@ -307,6 +321,8 @@ export function net(c: Country, g: number, settings = defaults): number {
 function afterTaxes(c: Country, g: number, settings: TaxSettings): number {
   if (g <= 0) return 0
   switch (c.model) {
+    case 'world':
+      return worldTaxes(c.id, g, settings).net
     case 'manual':
       if (c.customRate === undefined) throw new Error('Enter an effective tax rate for ' + c.name)
       return g * (1 - c.customRate / 100)
@@ -335,6 +351,7 @@ function afterTaxes(c: Country, g: number, settings: TaxSettings): number {
 export function grossFor(c: Country, target: number, settings = defaults) {
   if (target <= 0) return 0
   target += (settings.byPlace[c.id]?.monthly ?? 0) * 12
+  if (c.model === 'world') return worldGross(c.id, target, settings)
   if (c.model === 'USA') return usGross(c.id.slice(3), target, settings)
   if (c.model === 'EGY') return egyptGross(target)
   if (c.model === 'manual') return target / net(c, 1)
@@ -388,6 +405,7 @@ function salaryResult(
     incomeRate,
     payrollOnly: incomeRate === 0 && !us?.contribution && !extra,
     household: settings.household,
+    world: dest.model === 'world' ? worldTaxes(dest.id, required, settings) : null,
     hk: dest.model === 'HKG' ? hongKong(required, settings) : null,
     sgRelief: dest.model === 'SGP' ? singaporeRelief(settings) : 0,
     familyNote:

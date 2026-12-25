@@ -7,7 +7,8 @@ const automatic =
     ' ',
   )
 const other = Object.keys(JSON.parse(readFileSync('src/data/manual.json')))
-for (const id of [...automatic, ...other]) {
+const world = Object.keys(JSON.parse(readFileSync('src/data/world.json')))
+for (const id of [...automatic, ...world, ...other]) {
   copyFileSync('node_modules/country-flag-icons/1x1/' + id + '.svg', 'src/assets/flags/' + id + '.svg')
 }
 copyFileSync('node_modules/country-flag-icons/LICENSE', 'public/flags-license.txt')

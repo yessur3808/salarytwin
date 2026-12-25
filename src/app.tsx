@@ -350,6 +350,7 @@ export function App({ url }: { url: URL }) {
   }, [])
   const staleTax = places.filter((c) => needsReview(c, today))
   const staleFx = today && dated.length > 0 && Date.parse(today) - Date.parse(dated[0]) > 7 * 86400000
+  const simplified = places.some((c) => c.model === 'world')
   const custom = places.filter((c) => c.model === 'manual')
   const conversionRate = conversion ? currencyRate(home.currency, conversion, rates) : 1
   const summary = [
@@ -692,7 +693,7 @@ export function App({ url }: { url: URL }) {
                         <span className="required">
                           <strong>
                             {money(shown, gross / period)}
-                            {row.projected ? '*' : ''}
+                            {row.projected ? '*' : dest.model === 'world' ? '†' : ''}
                           </strong>
                           <small>
                             {shown.currency} / {term}
@@ -743,6 +744,12 @@ export function App({ url }: { url: URL }) {
               rows.some((row) => row.projected)) && (
               <p className="warning">
                 * Projected beyond the OECD salary range. These estimates are less reliable.
+              </p>
+            )}
+            {simplified && (
+              <p className="warning">
+                † Simplified estimates may omit local taxes, contribution limits or personal reliefs.
+                Select a location to check its rules.
               </p>
             )}
             {custom.length > 0 && (
@@ -807,6 +814,10 @@ export function App({ url }: { url: URL }) {
           gross={annual}
           close={close}
           row={current}
+          changeRate={(c) => {
+            setHome(c)
+            close()
+          }}
           edit={() => setPanel('home')}
         />
       )}
@@ -849,6 +860,10 @@ export function App({ url }: { url: URL }) {
       {panel && typeof panel === 'object' && (
         <Detail
           row={panel}
+          changeRate={(c) => {
+            setSelected(selected.map((item) => (item.id === c.id ? c : item)))
+            close()
+          }}
           {...{ home, period, close }}
           gross={annual}
           edit={() => {

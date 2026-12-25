@@ -1,7 +1,7 @@
 import { defaults, type TaxSettings } from './tax-settings.ts'
 import states from './data/us.json' with { type: 'json' }
 
-type Bands = [number, number][]
+type Bands = readonly (readonly number[])[]
 export function tax(pay: number, bands: Bands) {
   return bands.reduce(
     (total, [start, rate], i) =>

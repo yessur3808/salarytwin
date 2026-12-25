@@ -80,7 +80,7 @@ test('OECD values match all 201 observations per country using a table', () => {
 })
 
 test('All automatic regional and country comparisons preserve take-home in home currency', () => {
-  assert.equal(locations.length, 112)
+  assert.equal(locations.length, 267)
   for (const from of locations)
     for (const to of locations) {
       if (from === to) continue

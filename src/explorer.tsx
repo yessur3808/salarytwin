@@ -870,10 +870,11 @@ export function Explore({
                 <Showdown {...{ rows, home, period, budgets, edit }} ids={cities} change={setCities} />
               )}
               <p className="xp-fine">
-                * Projection outside the OECD salary range. Estimates use your tax settings.{' '}
+                * Projection outside the OECD salary range. Simplified estimates may omit local taxes and
+                deductions.{' '}
                 {settings.family &&
                   settings.family !== 'single' &&
-                  'Household adjustments exclude Canada, Egypt, the UK, the UAE and custom rates. '}
+                  'Household adjustments apply only to supported locations. Check the location breakdown for details. '}
                 {familyDetails(settings).children === 1 && 'OECD estimates omit one-child relief. '}
                 {rows.some((r) => needsReview(r.dest, today)) && 'Some tax models use earlier years. '}
                 Add a location to Compare for its assumptions and sources.
