@@ -24,14 +24,13 @@ import {
 } from './finance.ts'
 import { money, percent } from './format.ts'
 import type { TaxSettings } from './tax-settings.ts'
-import { boundaries } from './use-location.ts'
+import { WorldMap } from './world-map.tsx'
 import {
   budget,
   cityLocations,
   expenses,
   incomes,
   incomeStanding,
-  mapPaths,
   scenarios,
   type Scene,
 } from './explore.ts'
@@ -87,126 +86,6 @@ function locationOptions(rows: Scene[]) {
     ))
 }
 
-const areas: Record<string, string> = {
-  World: '-180 -84 360 144',
-  'US states': '-127 -51 62 28',
-  Canada: '-142 -85 92 45',
-  Europe: '-13 -72 52 38',
-  Africa: '-20 -39 76 77',
-  Asia: '59 -57 95 62',
-  Oceania: '109 8 72 42',
-  'Latin America': '-121 -33 91 91',
-}
-const scale = ['#198876', '#60b6a2', '#89aaf4', '#d6a052', '#cc6449']
-const shade = (d: number) => scale[d < -10 ? 0 : d < -2 ? 1 : d <= 2 ? 2 : d <= 10 ? 3 : 4]
-const pins: Record<string, number[]> = {
-  HK: [114.16, -22.32],
-  SG: [103.82, -1.35],
-  LU: [6.12, -49.78],
-  'US-NY-NYC': [-74, -40.7],
-  'US-PA-PHL': [-75.16, -39.95],
-  'US-MO-KC': [-94.58, -39.1],
-  'US-MO-STL': [-90.2, -38.63],
-  'US-MI-DET': [-83.05, -42.33],
-}
-let cachedMap: ReturnType<typeof mapPaths> | undefined
-function WorldMap({
-  rows,
-  active,
-  pick,
-}: {
-  rows: Scene[]
-  active: string
-  pick: (id: string) => void
-}) {
-  const [area, setArea] = useState('World')
-  const [paths, setPaths] = useState(cachedMap)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (cachedMap) return
-    const request = new AbortController()
-    boundaries(request.signal)
-      .then((data) => {
-        if (!request.signal.aborted) {
-          cachedMap = mapPaths(data)
-          setPaths(cachedMap)
-        }
-      })
-      .catch(() => {
-        if (!request.signal.aborted) setFailed(true)
-      })
-    return () => request.abort()
-  }, [])
-  const lookup = new Map(rows.map((row) => [row.dest.id, row]))
-  function props(id: string) {
-    const row = lookup.get(id)
-    return row
-      ? {
-          fill: shade(row.match.difference),
-          className: id === active ? 'chosen' : 'available',
-          onClick: () => pick(id),
-        }
-      : { fill: 'var(--border)', className: 'available', onClick: () => pick(id) }
-  }
-  function title(id: string) {
-    const row = lookup.get(id)
-    return row ? (
-      <title>
-        {fullName(row.dest)} · {delta(row.match.difference)} gross
-        {row.match.projected ? ' (projected)' : ''}
-      </title>
-    ) : (
-      <title>{manualById.get(id)?.name} · Enter a tax rate</title>
-    )
-  }
-  return (
-    <div className="xp-geo">
-      <div className="line">
-        <b>Gross pay to match your take-home</b>
-        <select aria-label="Map region" value={area} onChange={(e) => setArea(e.target.value)}>
-          {Object.keys(areas).map((a) => (
-            <option key={a}>{a}</option>
-          ))}
-        </select>
-      </div>
-      {paths ? (
-        <svg
-          role="img"
-          aria-label="Gross salary difference by location. Use Map location to select a place."
-          viewBox={areas[area]}
-          preserveAspectRatio="xMidYMid meet"
-        >
-          {paths.map(({ id, d }) => (
-            <path key={id} data-place={id} d={d} fillRule="evenodd" {...props(id)}>
-              {title(id)}
-            </path>
-          ))}
-          {Object.entries(pins)
-            .filter(([id]) => area !== 'World' || !id.startsWith('US'))
-            .map(([id, [x, y]]) => (
-              <circle key={id} cx={x} cy={y} r={area === 'World' ? 1.65 : 0.55} {...props(id)}>
-                {title(id)}
-              </circle>
-            ))}
-        </svg>
-      ) : (
-        <div className="xp-map-message">
-          {failed ? 'Map unavailable. Use the location list to explore.' : 'Loading boundaries…'}
-        </div>
-      )}
-      <div className="xp-key">
-        {['Below −10%', '−10 to −2%', 'Within 2%', '+2 to +10%', 'Above +10%', 'Enter tax rate'].map(
-          (label, i) => (
-            <span key={label}>
-              <i style={{ background: scale[i] ?? 'var(--border)' }} />
-              {label}
-            </span>
-          ),
-        )}
-      </div>
-    </div>
-  )
-}
 function IncomeAmount({
   home,
   row,
@@ -779,7 +658,6 @@ export function Explore({
   }, [view])
   const [place, setPlace] = useState('')
   const [roll, setRoll] = useState(0)
-  const [mapReset, resetMap] = useState(0)
   const [budgetPlace, setBudgetPlace] = useState('')
   const [budgets, setBudgets] = useState<Budgets>({})
   const [chosenCities, setCities] = useState<string[]>()
@@ -820,7 +698,6 @@ export function Explore({
   }
   function open(id: string) {
     const caller = [home, ...selected].find((c) => countryCode(c) === id && c.model !== 'manual')
-    resetMap((n) => n + 1)
     setPlace(caller?.id ?? byId.get(id)?.id ?? id)
     setView('World map')
     setRoll(0)
@@ -905,23 +782,23 @@ export function Explore({
                 <>
                   <div className="line xp-heading">
                     <h2>{roll ? 'Surprise pick · ' + fullName(focus.dest) : 'Salary world map'}</h2>
-                    <select
-                      aria-label="Map location"
-                      value={focus.dest.id}
-                      onChange={(e) => {
-                        resetMap((n) => n + 1)
-                        select(e.target.value)
-                      }}
-                    >
-                      {locationOptions(rows)}
-                    </select>
                   </div>
                   <div className="xp-map">
                     <WorldMap
-                      key={mapReset + '-' + roll}
                       rows={rows}
-                      active={focus.dest.id}
+                      active={focus.dest}
                       pick={select}
+                      options={locationOptions(rows)}
+                      initialFocus={!!place}
+                      surprise={roll}
+                      result={
+                        <>
+                          <Amount scene={focus} home={home} value={focus.match.required / period} />
+                          <small>
+                            Gross per {unit} · {delta(focus.match.difference)}
+                          </small>
+                        </>
+                      }
                     />
                     <div className="xp-summary" aria-live="polite">
                       <h3>

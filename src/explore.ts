@@ -10,6 +10,7 @@ import {
   type Rates,
 } from './finance.ts'
 import type { TaxSettings } from './tax-settings.ts'
+import type { Bounds } from './map-view.ts'
 import type { Boundaries } from './location.ts'
 
 export function scenarios(
@@ -105,6 +106,34 @@ export const cityLocations: Record<string, string> = {
   CH: 'Zürich',
 }
 
+// Find room for a label inside a landmass, including concave regions where
+// the bounding box center is in the water. Sample three horizontal slices.
+function labelPoint(rings: number[][], bounds: Bounds) {
+  let best = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2, width: 0 }
+  for (const fraction of [0.5, 0.35, 0.65]) {
+    const line = (bounds.y + bounds.height * fraction) * 10000
+    const crossings: number[] = []
+    for (const ring of rings) {
+      let x = ring[0],
+        y = -ring[1]
+      for (let i = 2; i <= ring.length; i += 2) {
+        const nextX = i === ring.length ? ring[0] : x + ring[i]
+        const nextY = i === ring.length ? -ring[1] : y - ring[i + 1]
+        if (y > line !== nextY > line) crossings.push(x + ((nextX - x) * (line - y)) / (nextY - y))
+        x = nextX
+        y = nextY
+      }
+    }
+    crossings.sort((a, b) => a - b)
+    for (let i = 1; i < crossings.length; i += 2) {
+      const width = (crossings[i] - crossings[i - 1]) / 10000
+      if (width > best.width)
+        best = { x: (crossings[i] + crossings[i - 1]) / 20000, y: line / 10000, width }
+    }
+  }
+  return best
+}
+
 // Use the same delta-encoded boundaries as the on-device location lookup.
 // Keep small islands and simplify the display only, never the lookup data.
 export function mapPaths(map: Boundaries) {
@@ -112,22 +141,45 @@ export function mapPaths(map: Boundaries) {
     .sort(([a], [b]) => a.length - b.length)
     .map(([id, polygons]) => {
       let d = ''
+      // Focus on the main landmass so remote islands do not dominate the view.
+      let bounds: Bounds | undefined
+      let largest = 0
+      let main: number[][] = []
       for (const rings of polygons)
         for (const ring of rings) {
           let x = 0,
             y = 0,
             px = 0,
             py = 0
+          let left = Infinity,
+            top = Infinity,
+            right = -Infinity,
+            bottom = -Infinity
           for (let i = 0; i < ring.length; i += 2) {
             x += ring[i]
             y -= ring[i + 1]
+            left = Math.min(left, x)
+            right = Math.max(right, x)
+            top = Math.min(top, y)
+            bottom = Math.max(bottom, y)
             if (i && Math.abs(x - px) + Math.abs(y - py) < 900 && ring.length > 16) continue
             d += (i ? 'L' : 'M') + Math.round(x / 100) / 100 + ' ' + Math.round(y / 100) / 100
             px = x
             py = y
           }
           d += 'Z'
+          const area = (right - left) * (bottom - top)
+          if (ring === rings[0] && area > largest) {
+            main = rings
+            largest = area
+            bounds = {
+              x: left / 10000,
+              y: top / 10000,
+              width: (right - left) / 10000,
+              height: (bottom - top) / 10000,
+            }
+          }
         }
-      return { id, d }
+      return { id, d, bounds, label: bounds && labelPoint(main, bounds) }
     })
 }

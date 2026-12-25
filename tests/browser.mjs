@@ -370,6 +370,24 @@ try {
     assert.equal(await mapSelect.inputValue(), 'US-CA')
     assert.match(await xp.locator('.xp-summary').innerText(), /USD.*\n≈ HKD/)
     assert.equal(await mapSelect.locator('option').count(), 268)
+    const surface = xp.locator('.map-surface')
+    await btn('Zoom in').click()
+    const zoom = Number(await surface.getAttribute('data-zoom'))
+    assert.ok(zoom > 1)
+    await surface.hover()
+    await page.mouse.wheel(0, -200)
+    await page.waitForFunction(
+      (prev) => Number(document.querySelector('.map-surface').dataset.zoom) > prev,
+      zoom,
+    )
+    const before = await surface.locator('svg').getAttribute('viewBox')
+    await surface.press('ArrowRight')
+    assert.notEqual(await surface.locator('svg').getAttribute('viewBox'), before)
+    await surface.press('Home')
+    assert.equal(await surface.getAttribute('data-zoom'), '1')
+    await btn('Expand map').click()
+    await page.keyboard.press('Escape')
+    await page.locator('dialog.map-dialog').waitFor({ state: 'detached' })
     await page.getByLabel('Map region').selectOption('Africa')
     await page.locator('path[data-place="EG"]').click()
     assert.equal(await mapSelect.inputValue(), 'EG')
@@ -492,6 +510,81 @@ try {
       width,
     )
   }
+  // Exercise browser touch arbitration, including native page scroll.
+  const mobile = await browser.newPage({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 375, height: 800 },
+    timezoneId: 'UTC',
+  })
+  mobile.setDefaultTimeout(5000)
+  mobile.on('pageerror', (e) => errors.push(e.message))
+  await mobile.route('https://app.test/**', serve)
+  await mobile.route('https://api.frankfurter.dev/**', (r) => r.abort())
+  await mobile.goto(home + '#from=HK&to=US-CA')
+  const control = (name) => mobile.getByRole('button', { name, exact: true })
+  await control('World map').click()
+  await mobile.locator('path[data-place="EG"]').waitFor()
+  await mobile.locator('.xp').evaluate((e) => e.scrollIntoView())
+  const map = mobile.locator('.map-surface')
+  const zoom = async () => Number(await map.getAttribute('data-zoom'))
+  const location = mobile.getByLabel('Map location', { exact: true })
+  const input = await mobile.context().newCDPSession(mobile)
+  const touch = (type, ...coords) =>
+    input.send('Input.dispatchTouchEvent', {
+      type: 'touch' + type,
+      touchPoints: coords.map(([x, y], id) => ({ x, y, id })),
+    })
+  const { x, y, width, height } = await map.boundingBox()
+  const cx = x + width / 2,
+    cy = y + height / 2
+  const scroll = await mobile.evaluate(() => scrollY)
+  await touch('Start', [cx - 30, cy], [cx + 30, cy])
+  for (let d = 40; d <= 120; d += 10) await touch('Move', [cx - d, cy], [cx + d, cy])
+  await touch('End')
+  assert.ok((await zoom()) > 3)
+  const viewBox = () => map.locator('svg').getAttribute('viewBox')
+  const before = await viewBox()
+  await touch('Start', [cx, cy])
+  for (let d = 10; d <= 70; d += 10) await touch('Move', [cx + d, cy + d])
+  await touch('End')
+  assert.notEqual(await viewBox(), before)
+  assert.equal(await mobile.evaluate(() => scrollY), scroll)
+  assert.equal(await location.inputValue(), 'US-CA')
+  await control('Expand map').click()
+  assert.ok(await mobile.getByRole('dialog').isVisible())
+  await location.selectOption('HK')
+  assert.equal(await zoom(), 64)
+  await control('Zoom out').click()
+  assert.ok((await zoom()) < 64)
+  await control('Zoom to selected location').click()
+  assert.equal(await zoom(), 64)
+  await control('Exit full screen').click()
+  assert.equal(await location.inputValue(), 'HK')
+  await mobile.getByLabel('Map region').selectOption('Africa')
+  // Start a drag directly on a selectable shape. It must never act as a tap.
+  const egypt = mobile.locator('path[data-place="EG"]')
+  const targetBox = await egypt.boundingBox()
+  const startX = targetBox.x + targetBox.width / 2,
+    startY = targetBox.y + targetBox.height / 2
+  await touch('Start', [startX, startY])
+  for (let d = 10; d <= 40; d += 10) await touch('Move', [startX - d, startY + d])
+  await touch('End')
+  assert.equal(await location.inputValue(), 'HK')
+  assert.equal(await mobile.locator('dialog[open]').count(), 0)
+  await mobile.getByLabel('Map region').selectOption('Africa')
+  await egypt.tap()
+  assert.equal(await location.inputValue(), 'EG')
+  await control('Reset world view').click()
+  assert.equal(await zoom(), 1)
+  const initialScroll = await mobile.evaluate(() => scrollY)
+  await touch('Start', [cx, cy])
+  for (let d = 10; d <= 70; d += 10) await touch('Move', [cx, cy - d])
+  await touch('End')
+  await mobile.waitForFunction((start) => scrollY > start, initialScroll)
+  assert.equal(await location.inputValue(), 'EG')
+  await mobile.close()
+  console.log('Touch zoom, drag, full-screen selection, recentering and page scroll passed.')
   // Ranks use gross pay even when deductions consume all of take-home.
   await page.goto('about:blank')
   await page.goto(home + '#from=DE&gross=36000&to=FR&monthly.DE=5000')
