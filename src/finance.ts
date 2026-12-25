@@ -1,3 +1,4 @@
+import { egyptGross, egyptTaxes } from './egypt.ts'
 import { defaults, type TaxSettings } from './tax-settings.ts'
 import rules from './data/rules.json' with { type: 'json' }
 import years from './data/years.json' with { type: 'json' }
@@ -6,7 +7,7 @@ import other from './data/manual.json' with { type: 'json' }
 import tables from './data/oecd.json' with { type: 'json' }
 import snapshot from './data/rates.json' with { type: 'json' }
 
-type Model = keyof typeof tables | 'SGP' | 'ARE' | 'HKG' | 'manual'
+type Model = keyof typeof tables | 'SGP' | 'ARE' | 'HKG' | 'EGY' | 'manual'
 export type Currency = keyof typeof snapshot | 'EUR'
 export type Country = {
   id: string
@@ -27,6 +28,7 @@ const entries: [string, Model, string, Currency, string][] = [
   ['CR', 'CRI', 'Costa Rica', 'CRC', '₡'],
   ['CZ', 'CZE', 'Czechia', 'CZK', 'Kč'],
   ['DK', 'DNK', 'Denmark', 'DKK', 'kr'],
+  ['EG', 'EGY', 'Egypt', 'EGP', 'E£'],
   ['EE', 'EST', 'Estonia', 'EUR', '€'],
   ['FI', 'FIN', 'Finland', 'EUR', '€'],
   ['FR', 'FRA', 'France', 'EUR', '€'],
@@ -155,6 +157,8 @@ export function decodeCountry(code: string) {
   const [parent, ...pieces] = id.split('~')
   const place = pieces.join('~')
   const base = groups.find((c) => c.id === parent) ?? manualCountries.find((c) => c.id === parent)
+  // Shared comparisons made before Egypt had an automatic model can specify a fixed rate.
+  if (id === 'EG' && base) c = { ...base, model: 'manual' }
   if (base && place) {
     try {
       const label = decodeURIComponent(place).trim()
@@ -252,6 +256,7 @@ function table(c: Country) {
     key === 'GBR' ||
     key === 'ARE' ||
     key === 'SGP' ||
+    key === 'EGY' ||
     key === 'HKG'
   )
     return null
@@ -284,6 +289,8 @@ function afterTaxes(c: Country, g: number, settings: TaxSettings): number {
       return singapore(g)
     case 'ARE':
       return g
+    case 'EGY':
+      return egyptTaxes(g).net
     case 'HKG':
       return hongKong(g)
   }
@@ -299,6 +306,7 @@ export function grossFor(c: Country, target: number, settings = defaults) {
   if (target <= 0) return 0
   target += (settings.byPlace[c.id]?.monthly ?? 0) * 12
   if (c.model === 'USA') return usGross(c.id.slice(3), target, settings)
+  if (c.model === 'EGY') return egyptGross(target)
   if (c.model === 'manual') return target / net(c, 1)
   const t = table(c)
   if (t) {

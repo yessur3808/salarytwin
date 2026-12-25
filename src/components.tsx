@@ -1,3 +1,4 @@
+import { egyptTaxes } from './egypt.ts'
 import { households } from './tax-settings.ts'
 import stateModel from './data/state-model.json' with { type: 'json' }
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -102,6 +103,7 @@ const aliases: Record<string, string> = {
   GB: 'UK Britain England Wales Northern Ireland',
   US: 'USA America',
   AE: 'UAE Dubai',
+  EG: 'Cairo مصر القاهرة',
   TR: 'Turkey',
   NL: 'Holland',
 }
@@ -109,7 +111,9 @@ export function RateForm({
   country,
   choose,
   close,
+  adding = false,
 }: {
+  adding?: boolean
   country: Country
   choose: (c: Country) => void
   close: () => void
@@ -153,7 +157,7 @@ export function RateForm({
           changes.
         </p>
         <button className="primary wide" disabled={!valid}>
-          Use this rate
+          {adding ? 'Add to comparison' : 'Use this rate'}
         </button>
       </form>
     </Modal>
@@ -161,6 +165,15 @@ export function RateForm({
 }
 
 const normalized = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+export function matchesLocation(c: Country, query: string) {
+  const term = normalized(query.trim())
+  return [c.name, c.currency, c.id, c.model, c.region || '', aliases[c.id] || ''].some((v) =>
+    normalized(v).includes(term),
+  )
+}
+
+const allCountries = [...groups, ...manualCountries].sort((a, b) => a.name.localeCompare(b.name, 'en'))
+
 export function Picker({
   home,
   selected,
@@ -206,14 +219,9 @@ export function Picker({
     else setManual([home, ...selected].find((item) => item.id === c.id) ?? c)
   }
   const term = normalized(query.trim())
-  const matches = (c: Country) =>
-    [c.name, c.currency, c.id, c.model, c.region || '', aliases[c.id] || ''].some((v) =>
-      normalized(v).includes(term),
-    )
+  const matches = (c: Country) => matchesLocation(c, term)
   const grouped = group && regions[group.id]
-  const options = group
-    ? locations.filter((c) => countryCode(c) === group.id)
-    : [...groups, ...manualCountries]
+  const options = group ? locations.filter((c) => countryCode(c) === group.id) : allCountries
   const cityOptions =
     group?.id === 'US' ? options.filter((c) => cities[c.id.slice(3)] && available(c) && matches(c)) : []
   const shown = options
@@ -256,6 +264,7 @@ export function Picker({
               {!nested && home.id === c.id && <Check size={17} />}
               <small>
                 {nested ? regionLabels[c.id] || 'Local rates' : grouped ? c.id.slice(3) : c.currency}
+                {c.model === 'manual' && !customSearch && ' · Your rate'}
               </small>
               {nested && <ChevronRight size={16} />}
             </button>
@@ -370,14 +379,7 @@ export function Picker({
           <div className="choices" key={group?.id}>
             {list('Cities with resident tax', cityOptions)}
             {list('Matching regions', direct)}
-            {list(
-              group ? regionLabels[group.id] : customSearch ? 'Countries' : 'Automatic tax estimate',
-              shown.filter((c) => c.model !== 'manual'),
-            )}
-            {list(
-              'Enter your own tax rate',
-              shown.filter((c) => c.model === 'manual'),
-            )}
+            {list(group ? regionLabels[group.id] : 'Countries and territories', shown)}
             {!shown.length && !direct.length && !cityOptions.length && (
               <p className="no-results">
                 No matching locations. Try another name
@@ -445,6 +447,7 @@ const sources: Partial<Record<Country['model'], string>> = {
   CAN: 'https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/current-year.html',
   GBR: 'https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2026-to-2027',
   SGP: 'https://www.iras.gov.sg/taxes/individual-income-tax/basics-of-individual-income-tax/tax-residency-and-tax-rates/individual-income-tax-rates',
+  EGY: 'https://www.alamiria.com/Sec/TashTxt?id=ZCysHHpa8gI%3D',
   HKG: 'https://www.ird.gov.hk/eng/pdf/pam61e.pdf',
   ARE: 'https://u.ae/en/information-and-services/finance-and-investment/taxation/other-taxes',
 }
@@ -576,6 +579,15 @@ export function MethodContent() {
           S$1,000 earned income relief and no CPF.
         </li>
         <li>
+          <Source href={sources.EGY!}>Egypt</Source> uses progressive income tax, including the
+          withdrawal of lower bands, and an EGP 20,000 annual exemption. The estimate assumes even
+          monthly wages, a fully insured employee and standard{' '}
+          <Source href="https://taxsummaries.pwc.com/egypt/individual/other-taxes">
+            payroll contributions
+          </Source>
+          . It excludes additional governorate health insurance and special reliefs.
+        </li>
+        <li>
           <Source href={sources.HKG!}>Hong Kong</Source> includes the basic allowance and regular{' '}
           <Source href="https://www.mpfa.org.hk/en/mpf-system/mandatory-contributions/employees">
             MPF contributions
@@ -623,6 +635,7 @@ export function Detail({
   const term = period === 1 ? 'year' : 'month'
   const local = (v: number) => money(dest, v / period)
   const diff = converted - gross
+  const egypt = dest.model === 'EGY' ? egyptTaxes(required) : null
   const { parts } = row
   const us = parts && 'fica' in parts ? parts : null
   const jurisdiction = dest.id === 'US-DC' ? 'DC' : 'State'
@@ -735,7 +748,23 @@ export function Detail({
             </div>
           </>
         )}
-        {!parts && row.monthly > 0 && (
+        {egypt && (
+          <>
+            <div>
+              <dt>Income tax</dt>
+              <dd>{local(egypt.income)}</dd>
+            </div>
+            <div>
+              <dt>Social insurance</dt>
+              <dd>{local(egypt.insurance)}</dd>
+            </div>
+            <div>
+              <dt>Martyrs Fund</dt>
+              <dd>{local(egypt.fund)}</dd>
+            </div>
+          </>
+        )}
+        {!parts && !egypt && row.monthly > 0 && (
           <div>
             <dt>Taxes and contributions</dt>
             <dd>{local(Math.max(0, required - take - row.extra))}</dd>
@@ -791,6 +820,12 @@ export function Detail({
           </>
         )}
       </p>
+      {egypt && (
+        <p>
+          Assumes standard insured employment with even monthly pay. Excludes additional governorate
+          health contributions and special reliefs.
+        </p>
+      )}
       {us && !city && !us.local && (
         <p>Excludes additional city and county taxes and refundable credits.</p>
       )}

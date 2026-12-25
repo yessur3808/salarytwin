@@ -20,7 +20,8 @@ export function scenarios(
   selected: Country[],
 ) {
   const manual = [home, ...selected].filter((c) => c.model === 'manual')
-  return [...locations, ...manual].map((dest) => {
+  const destinations = new Map([...locations, ...manual].map((c) => [c.id, c]))
+  return [...destinations.values()].map((dest) => {
     const same = evaluateSalary(
       home,
       annual,
@@ -62,6 +63,7 @@ export const cityLocations: Record<string, string> = {
   BE: 'Brussels',
   HU: 'Budapest',
   'US-IL': 'Chicago',
+  EG: 'Cairo',
   DK: 'Copenhagen',
   'US-MI-DET': 'Detroit',
   AE: 'Dubai',

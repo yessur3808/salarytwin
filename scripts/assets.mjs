@@ -3,7 +3,7 @@ import { feature } from 'topojson-client'
 
 mkdirSync('src/assets/flags', { recursive: true })
 const automatic =
-  'AE AT AU BE CA CH CL CO CR CZ DE DK EE ES FI FR GB GR HK HU IE IL IS IT JP KR LT LU LV MX NL NO NZ PL PT SE SG SI SK TR US'.split(
+  'AE AT AU BE CA CH CL CO CR CZ DE DK EE EG ES FI FR GB GR HK HU IE IL IS IT JP KR LT LU LV MX NL NO NZ PL PT SE SG SI SK TR US'.split(
     ' ',
   )
 const other = Object.keys(JSON.parse(readFileSync('src/data/manual.json')))

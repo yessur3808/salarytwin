@@ -36,6 +36,7 @@ const points: Record<string, [number, number]> = {
   'CA-BC': [49.2827, -123.1207],
   'CA-AB': [51.0447, -114.0719],
   JP: [35.6762, 139.6503],
+  EG: [30.0444, 31.2357],
   HK: [22.3193, 114.1694],
   FR: [48.8566, 2.3522],
   SG: [1.3521, 103.8198],
@@ -103,6 +104,7 @@ test('Hong Kong covers waterfronts, islands and reclaimed land but stops at the 
 
 test('Only named zones with an unambiguous calculator suggest a starting location', () => {
   assert.equal(timeZoneSuggestion('Asia/Hong_Kong')?.currency, 'HKD')
+  assert.equal(timeZoneSuggestion('Africa/Cairo')?.currency, 'EGP')
   assert.equal(timeZoneSuggestion('Hongkong')?.id, 'HK')
   assert.equal(timeZoneSuggestion('Asia/Singapore')?.id, 'SG')
   for (const zone of [

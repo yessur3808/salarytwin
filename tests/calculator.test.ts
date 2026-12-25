@@ -80,7 +80,7 @@ test('OECD values match all 201 observations per country using a table', () => {
 })
 
 test('All automatic regional and country comparisons preserve take-home in home currency', () => {
-  assert.equal(locations.length, 111)
+  assert.equal(locations.length, 112)
   for (const from of locations)
     for (const to of locations) {
       if (from === to) continue
@@ -275,4 +275,37 @@ test('Shared links accept up to four offers including duplicates and named locat
   assert.equal(offers[2].country.region, 'Denver, CO')
   near(net(offers[3].country, offers[3].annual), 210)
   assert.deepEqual(readOffers(new URLSearchParams()), [])
+})
+
+import { egyptTaxes } from '../src/egypt.ts'
+test('Egypt applies the employee insurance limits, fund levy, exemption and lower-band withdrawals', () => {
+  const egypt = byId.get('EG')!
+  assert.equal(egypt.currency, 'EGP')
+  near(egyptTaxes(24000).insurance, 3564)
+  near(net(egypt, 120000), 120000 - 13200 - 60 - 1500 - 2250 - 3360)
+  near(egyptTaxes(240000).insurance, 22044)
+  // Above the insurance cap, taxable earnings are gross less 22,044 and 20,000.
+  for (const [taxable, income] of [
+    [400000, 74750],
+    [600000, 124750],
+    [600010, 128752.5],
+    [700010, 156502.5],
+    [800010, 185002.5],
+    [900010, 215002.5],
+    [1200010, 300002.75],
+  ]) {
+    const gross = taxable + 42044
+    near(egyptTaxes(gross).income, income)
+    near(egyptTaxes(gross + 9.99).income, income)
+    const target = net(egypt, gross)
+    const match = grossFor(egypt, target)
+    assert.ok(match <= gross + 0.001)
+    near(net(egypt, match), target)
+  }
+})
+test('Older Egypt links keep an explicit rate while new links get the automatic model', () => {
+  assert.equal(decodeCountry('EG')?.model, 'EGY')
+  const old = decodeCountry('EG:21.25')!
+  assert.equal(encodeCountry(old), 'EG:21.25')
+  near(net(old, 100000), 78750)
 })
