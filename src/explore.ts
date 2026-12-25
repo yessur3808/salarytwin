@@ -35,15 +35,22 @@ export function scenarios(
 }
 export type Scene = ReturnType<typeof scenarios>[number]
 
+// Rank counts the percentile cutoffs reached. Below the median, use the
+// next cutoff as the upper bound so a salary below P1 is in the bottom 1%.
+export function incomeStanding(rank: number) {
+  return rank >= 50 ? 'Top ' + (100 - rank) + '%' : 'Bottom ' + (rank + 1) + '%'
+}
+
 export function incomes(home: Country, annual: number, rates: Rates) {
   return groups
     .flatMap((dest) => {
       const data = dataset[countryCode(dest) as keyof typeof dataset]
       if (!data || data.currency !== dest.currency) return []
-      const gross = annual * exchange(home, dest, rates)
+      const fx = exchange(home, dest, rates)
+      const gross = annual * fx
       const rank = data.cuts.filter((cut) => gross >= cut).length
       const multiple = gross / data.cuts[49]
-      return [{ dest, rank, gross, multiple, ...data }]
+      return [{ dest, annual, fx, rank, gross, multiple, ...data }]
     })
     .sort((a, b) => b.rank - a.rank || b.multiple - a.multiple)
 }

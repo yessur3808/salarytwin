@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { budget, cityLocations, incomes, mapPaths, scenarios } from '../src/explore.ts'
+import { budget, cityLocations, incomeStanding, incomes, mapPaths, scenarios } from '../src/explore.ts'
 import { byId, decodeCountry, exchange, fallback, groups, locations, net } from '../src/finance.ts'
 import { defaults } from '../src/tax-settings.ts'
 import data from '../src/data/percentiles.json' with { type: 'json' }
@@ -21,6 +21,14 @@ test('WID coverage, currencies, complete monotone thresholds and top-income boun
   assert.equal(rank(data.HK.cuts[89] - 0.01), 89)
   assert.equal(rank(data.HK.cuts[89]), 90)
   assert.equal(rank(data.HK.cuts[98] * 10), 99)
+})
+test('Income groups use the percentile reached and respect the endpoints', () => {
+  assert.equal(incomeStanding(0), 'Bottom 1%')
+  assert.equal(incomeStanding(9), 'Bottom 10%')
+  assert.equal(incomeStanding(49), 'Bottom 50%')
+  assert.equal(incomeStanding(50), 'Top 50%')
+  assert.equal(incomeStanding(85), 'Top 15%')
+  assert.equal(incomeStanding(99), 'Top 1%')
 })
 test('Same gross and equivalent pay use the calculator, including federal, state and city tax and user adjustments', () => {
   const annual = 780000

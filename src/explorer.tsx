@@ -25,7 +25,16 @@ import {
 import { money, percent } from './format.ts'
 import type { TaxSettings } from './tax-settings.ts'
 import { boundaries } from './use-location.ts'
-import { budget, cityLocations, expenses, incomes, mapPaths, scenarios, type Scene } from './explore.ts'
+import {
+  budget,
+  cityLocations,
+  expenses,
+  incomes,
+  incomeStanding,
+  mapPaths,
+  scenarios,
+  type Scene,
+} from './explore.ts'
 
 const views = [
   ['Compare', Scale],
@@ -54,8 +63,6 @@ const empty = expenses.map(() => '')
 const cash = (c: Country, value: number) =>
   c.currency + ' ' + money(c, value).replace(c.symbol, '').trim()
 const delta = (d: number) => (d > 0.005 ? '+' : '') + percent(Math.abs(d) < 0.005 ? 0 : d)
-const band = (rank: number) =>
-  rank === 99 ? 'P99+' : rank === 0 ? 'Below P1' : 'P' + rank + '–' + (rank + 1)
 function Amount({ scene, home, value }: { scene: Scene; home: Country; value: number }) {
   return (
     <span className="xp-money">
@@ -200,51 +207,103 @@ function WorldMap({
     </div>
   )
 }
-function Income({ rows, home, open }: { rows: Rows; home: Country; open: (id: string) => void }) {
+function IncomeAmount({
+  home,
+  row,
+  cutoff,
+  period,
+  caption,
+}: {
+  home: Country
+  row: Rows[number]
+  cutoff?: number
+  period: number
+  caption: string
+}) {
+  const { dest, fx } = row
+  const homeValue = cutoff === undefined ? row.annual : cutoff / fx
+  const localValue = cutoff ?? row.gross
+  return (
+    <span className="xp-money" data-caption={caption}>
+      {cash(home, homeValue / period)}
+      {dest.currency !== home.currency && <small>≈ {cash(dest, localValue / period)}</small>}
+    </span>
+  )
+}
+
+function Income({
+  rows,
+  home,
+  period,
+  benchmark,
+  open,
+}: {
+  rows: Rows
+  home: Country
+  period: number
+  benchmark?: Country
+  open: (id: string) => void
+}) {
   const [threshold, setThreshold] = useState(90)
-  const [all, setAll] = useState(false)
+  const [onlyMatches, setOnlyMatches] = useState(false)
   const [query, setQuery] = useState('')
   const searching = !!query.trim()
-  const local = rows.find((r) => r.dest.id === countryCode(home))
+  const local = rows.find((r) => r.dest.id === countryCode(benchmark ?? home))
   const rich = rows.filter((r) => r.rank >= threshold)
-  const results = searching ? rows.filter((r) => matchesLocation(r.dest, query)) : all ? rows : rich
+  const results = searching
+    ? rows.filter((r) => matchesLocation(r.dest, query))
+    : onlyMatches
+      ? rich
+      : rows
+  const target = 'Top ' + (100 - threshold) + '%'
+  const payLabel = period === 12 ? 'Your monthly gross' : 'Your yearly gross'
+  const cutoffLabel = target + ' starts at'
   return (
     <>
       <div className="line xp-heading">
         <h2>Where am I rich?</h2>
-        <select
-          aria-label="Income target"
-          value={threshold}
-          onChange={(e) => {
-            setThreshold(+e.target.value)
-            setAll(false)
-          }}
-        >
-          {[50, 75, 90, 95, 99].map((p) => (
-            <option key={p} value={p}>
-              Top {100 - p}%
-            </option>
-          ))}
-        </select>
+        <label className="line xp-target">
+          Compare with
+          <select
+            aria-label="Income target"
+            value={threshold}
+            onChange={(e) => setThreshold(+e.target.value)}
+          >
+            {[50, 75, 90, 95, 99].map((p) => (
+              <option key={p} value={p}>
+                Top {100 - p}%
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
-      <div className="xp-highlights">
+      <div className="xp-highlights" aria-live="polite">
         <div>
           <small>In the top {100 - threshold}% by income</small>
           <strong>
             {rich.length} of {rows.length} economies
           </strong>
         </div>
-        {local && (
+        {local ? (
           <div>
-            <small>{local.dest.name} · estimated percentile</small>
-            <strong>
-              {band(local.rank)} · {local.multiple.toFixed(2)}× median
-            </strong>
+            <small>Your estimated rank in {local.dest.name}</small>
+            <strong>{incomeStanding(local.rank)}</strong>
+            <small>
+              {local.rank === 0
+                ? 'Below the first percentile'
+                : 'Higher than about ' + local.rank + '% of adults'}
+            </small>
+          </div>
+        ) : (
+          <div>
+            <small>Your selected currency</small>
+            <strong>{home.currency}</strong>
+            <small>No national income data for {home.name}</small>
           </div>
         )}
       </div>
       <div className="line xp-heading">
-        <h3>Income percentile rankings</h3>{' '}
+        <h3>Income rankings</h3>
         <input
           type="search"
           aria-label="Search income rankings"
@@ -252,43 +311,53 @@ function Income({ rows, home, open }: { rows: Rows; home: Country; open: (id: st
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        {!searching && rich.length < rows.length && (
-          <button className="outline" onClick={() => setAll(!all)}>
-            {all
-              ? 'Only top ' + (100 - threshold) + '% matches'
-              : 'See all ' + rows.length + ' rankings'}
+        {!searching && (onlyMatches || rich.length < rows.length) && (
+          <button className="outline" onClick={() => setOnlyMatches(!onlyMatches)}>
+            {onlyMatches
+              ? 'See all ' + rows.length + ' rankings'
+              : 'Only top ' + (100 - threshold) + '% matches'}
           </button>
         )}
       </div>
       <p>
-        Your gross salary converted at market rates, compared with national pre-tax income for adults 20
-        and older. This includes capital income and splits couples’ income equally. These are approximate
-        income ranks, without adjustments for living costs, inflation or wealth.
+        {period === 12 ? 'Monthly' : 'Yearly'} amounts appear in {home.currency} first, then local
+        currency. Each bar shows your income percentile. The middle mark is the median. Wealth also
+        depends on assets and debts.
       </p>
-      <div className="xp-list">
+      <div className="xp-list xp-income">
         <div className="xp-rank xp-labels">
           <span>Economy</span>
-          <span>Percentile</span>
-          <span>Annual gross</span>
-          <span>Top {100 - threshold}% starts at</span>
+          <span>Your income rank</span>
+          <span>{payLabel}</span>
+          <span>{cutoffLabel}</span>
         </div>
-        {results.map(({ dest, gross, rank, multiple, cuts, year }) => (
-          <button className="xp-rank" key={dest.id} onClick={() => open(dest.id)}>
-            <span>
-              <Flag country={dest} />
-              {dest.name}
-              <small>{year}</small>
-            </span>
-            <span>
-              {band(rank)}
-              <small>{multiple.toFixed(2)}× median</small>
-            </span>
-            <span data-caption="Annual gross">{cash(dest, gross)}</span>
-            <span data-caption={'Top ' + (100 - threshold) + '% starts at'}>
-              {cash(dest, cuts[threshold - 1])}
-            </span>
-          </button>
-        ))}
+        {results.map((row) => {
+          const { dest, rank, multiple, cuts, year } = row
+          return (
+            <button className="xp-rank" key={dest.id} onClick={() => open(dest.id)}>
+              <span>
+                <Flag country={dest} />
+                {dest.name}
+                <small>{year}</small>
+              </span>
+              <span className="xp-standing">
+                <b>{incomeStanding(rank)}</b>
+                <span className="xp-percentile" aria-hidden="true">
+                  <span style={{ width: rank + '%' }} />
+                </span>
+                <small>{multiple < 0.01 ? '<0.01' : multiple.toFixed(2)}× median</small>
+              </span>
+              <IncomeAmount home={home} row={row} period={period} caption={payLabel} />
+              <IncomeAmount
+                home={home}
+                row={row}
+                cutoff={cuts[threshold - 1]}
+                period={period}
+                caption={cutoffLabel}
+              />
+            </button>
+          )
+        })}
         {!results.length && (
           <p>
             {searching
@@ -298,8 +367,10 @@ function Income({ rows, home, open }: { rows: Rows; home: Country; open: (id: st
         )}
       </div>
       <p>
-        P90 means the 90th percentile. Ties are sorted by salary relative to the median. Select an
-        economy for its map estimate. The US, Canada and UK open on a representative region.
+        Estimated ranks compare annual gross pay at market exchange rates with national pre-tax income
+        for adults aged 20 and over. This includes capital income and splits couples’ income equally.
+        Figures are not adjusted for inflation or living costs. Ties are sorted by salary relative to the
+        median. Select an economy for its map estimate.
       </p>
       <p>
         Source ·{' '}
@@ -721,14 +792,16 @@ export function Explore({
         ),
       ),
     ].slice(0, 3)
-  const active = view !== 'Compare' && annual > 0 && take > 0
+  const showIncome = view === 'Where am I rich?'
+  const active = view !== 'Compare' && !showIncome && annual > 0 && take > 0
+  const needsRanks = annual > 0 && (showIncome || view === 'World map')
   const rows = useMemo(
     () => (active ? scenarios(home, annual, rates, settings, selected) : []),
     [active, home, annual, rates, settings, selected],
   )
   const ranks = useMemo(
-    () => (active ? incomes(home, annual, rates) : []),
-    [active, home, annual, rates],
+    () => (needsRanks ? incomes(home, annual, rates) : []),
+    [needsRanks, home, annual, rates],
   )
   const here = rows.find((r) => r.dest.id === home.id)
   const focus =
@@ -818,7 +891,13 @@ export function Explore({
         children
       ) : (
         <section className="card xp" aria-label={view}>
-          {!focus ? (
+          {showIncome ? (
+            annual > 0 ? (
+              <Income rows={ranks} home={home} period={period} benchmark={benchmark} open={open} />
+            ) : (
+              <p>Enter a positive gross salary to see your income rank.</p>
+            )
+          ) : !focus ? (
             <p>Enter a salary with positive take-home pay to explore.</p>
           ) : (
             <>
@@ -873,7 +952,8 @@ export function Explore({
                             setView('Where am I rich?')
                           }}
                         >
-                          {band(rank.rank)} · {rank.year} national income <ArrowRight size={14} />
+                          {incomeStanding(rank.rank)} · {rank.year} national income{' '}
+                          <ArrowRight size={14} />
                         </button>
                       )}
                       <button
@@ -895,9 +975,6 @@ export function Explore({
                   </p>
                 </>
               )}
-              {view === 'Where am I rich?' && (
-                <Income rows={ranks} home={benchmark ?? home} open={open} />
-              )}
               {view === 'Leaderboard' && (
                 <Leaderboard {...{ rows, home, period, selected }} open={select} />
               )}
@@ -915,13 +992,11 @@ export function Explore({
               {view === 'City showdown' && (
                 <Showdown {...{ rows, home, period, budgets, edit }} ids={cities} change={setCities} />
               )}
-              {view !== 'Where am I rich?' && (
-                <p className="xp-fine">
-                  * Projection outside the OECD salary range. Estimates use your tax settings.{' '}
-                  {rows.some((r) => needsReview(r.dest, today)) && 'Some tax models use earlier years. '}
-                  Add a location to Compare for its assumptions and sources.
-                </p>
-              )}
+              <p className="xp-fine">
+                * Projection outside the OECD salary range. Estimates use your tax settings.{' '}
+                {rows.some((r) => needsReview(r.dest, today)) && 'Some tax models use earlier years. '}
+                Add a location to Compare for its assumptions and sources.
+              </p>
             </>
           )}
         </section>

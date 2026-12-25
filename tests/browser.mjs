@@ -1,3 +1,5 @@
+import cutoffs from '../src/data/percentiles.json' with { type: 'json' }
+import quotes from '../src/data/rates.json' with { type: 'json' }
 import site from '../site.json' with { type: 'json' }
 import { pages } from '../src/pages.ts'
 import { chromium } from 'playwright'
@@ -388,14 +390,45 @@ try {
     assert.notEqual(await mapSelect.inputValue(), random)
     assert.notEqual(await mapSelect.inputValue(), 'HK')
     await navigate('Where am I rich?')
-    await page.getByLabel('Income target').selectOption('99')
-    await page.getByLabel('Search income rankings').fill('Egypt')
-    assert.match(await xp.locator('button.xp-rank').innerText(), /Egypt/)
-    await page.getByLabel('Search income rankings').clear()
-    await btn('See all 42 rankings').click()
-    assert.equal(await xp.locator('button.xp-rank').count(), 42)
-    await xp.locator('button.xp-rank').filter({ hasText: 'Hong Kong' }).click()
+    const incomeRows = xp.locator('.xp-income button.xp-rank')
+    assert.equal(await incomeRows.count(), Object.keys(cutoffs).length)
+    const hkRow = incomeRows.filter({ hasText: 'Hong Kong' })
+    assert.equal(await hkRow.locator('.xp-money small').count(), 0)
+    const target = page.getByLabel('Income target')
+    await target.selectOption('99')
+    const searchIncomes = page.getByLabel('Search income rankings')
+    await searchIncomes.fill('Egypt')
+    assert.equal(await incomeRows.count(), 1)
+    const fx = quotes.EGP.rate / quotes.HKD.rate
+    const fmt = (n) => Math.round(n).toLocaleString('en-US')
+    const egyptPay = incomeRows.locator('.xp-money').first()
+    const egyptTarget = incomeRows.locator('.xp-money').last()
+    const position = incomeRows.locator('.xp-standing b')
+    const monthlyRank = await position.innerText()
+    assert.match(monthlyRank, /^Top [0-9]+%$/)
+    assert.equal(await egyptPay.innerText(), 'HKD 65,000\n≈ EGP ' + fmt(65000 * fx))
+    assert.equal(
+      await egyptTarget.innerText(),
+      'HKD ' + fmt(cutoffs.EG.cuts[98] / fx / 12) + '\n≈ EGP ' + fmt(cutoffs.EG.cuts[98] / 12),
+    )
+    await btn('Yearly').click()
+    assert.equal(await egyptPay.innerText(), 'HKD 780,000\n≈ EGP ' + fmt(780000 * fx))
+    assert.equal(await position.innerText(), monthlyRank)
+    await btn('Monthly').click()
+    await searchIncomes.clear()
+    await btn('Only top 1% matches').click()
+    await btn('See all ' + Object.keys(cutoffs).length + ' rankings').click()
+    await hkRow.click()
     assert.equal(await mapSelect.inputValue(), 'HK')
+    await mapSelect.selectOption('EG')
+    await xp.getByRole('button', { name: /national income/ }).click()
+    assert.match(await xp.locator('.xp-highlights').innerText(), /rank in Egypt/)
+    await searchIncomes.fill('Egypt')
+    assert.match(await egyptPay.innerText(), /^HKD 65,000\n≈ EGP /)
+    const salary = page.getByLabel('Gross salary', { exact: true })
+    await salary.fill('100')
+    assert.match(await position.innerText(), /^Bottom /)
+    await salary.fill('65000')
     await navigate('Leaderboard')
     await page.getByLabel('Find a ranked location').fill('Cairo')
     assert.match(await xp.locator('button.xp-rank').innerText(), /Egypt/)
@@ -459,6 +492,17 @@ try {
       width,
     )
   }
+  // Ranks use gross pay even when deductions consume all of take-home.
+  await page.goto('about:blank')
+  await page.goto(home + '#from=DE&gross=36000&to=FR&monthly.DE=5000')
+  await btn('Where am I rich?').click()
+  const france = page.locator('.xp-income button').filter({ hasText: 'France' })
+  assert.match(await france.innerText(), /EUR 36,000/)
+  assert.equal(await france.locator('.xp-money small').count(), 0)
+  await btn('Your country').click()
+  await page.getByLabel('Search locations').fill('Hong Kong')
+  await page.keyboard.press('Enter')
+  assert.match(await france.locator('.xp-money').first().innerText(), /^HKD .*\n≈ EUR /)
   const { locations, manualCountries } = await import('../src/finance.ts')
   const codes = [...locations.map((c) => c.id), ...manualCountries.map((c) => c.id + ':24')]
   await page.goto(
