@@ -12,21 +12,27 @@ on:
         description: Refresh validated tax and exchange-rate snapshots
         type: boolean
         default: false
+      review_only:
+        description: Check tax sources only, skipping refresh and deployment
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   review:
-    if: github.event_name == 'schedule' || inputs.refresh
+    if: github.event_name == 'schedule' || inputs.refresh || inputs.review_only
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 scripts/check_rules.py
+      - run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - run: python3 scripts/check_rules.py --allow-taxatlas-403
 
   build:
+    if: ${{ !inputs.review_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
